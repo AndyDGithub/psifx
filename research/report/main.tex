@@ -831,6 +831,75 @@ Une petite étude de perception (quelques personnes notent les comportements qu'
 serait la mesure la plus proche du cas d'utilisation. Elle demande des participants et un cadre, et reste à décider avec les
 encadrants.
 
+\section{Évaluer les avatars}
+\label{sec:avatar-eval}
+
+Les vidéos de ce travail n'ont pas de vérité terrain 3D : personne n'y portait de capteurs de mouvement. Un avatar n'est donc jamais
+comparé à la \enquote{vraie} 3D, mais à trois sortes de références, de la plus sûre à la plus faible :
+\begin{enumerate}
+    \item \textbf{des annotations faites à la main} : les 17 points COCO de 200 images du talk-show (section~\ref{sec:annotation}),
+    les sous-titres du talk-show, les micros séparés de la vidéo d'exemple et AVA-ActiveSpeaker pour les locuteurs, 297 personnes
+    étiquetées pour l'identité d'un plan à l'autre ;
+    \item \textbf{les meilleurs détecteurs 2D libres}, sur toutes les images de toutes les vidéos : RTMW pour le corps entier (133
+    points), RTMPose pour chaque main, MediaPipe pour le visage. Ils se trompent aussi, en particulier sur les membres cachés ;
+    \item \textbf{la cohérence interne} : la silhouette de l'avatar contre le masque SAM3, la taille d'un plan à l'autre, les
+    accélérations.
+\end{enumerate}
+
+Comme le recalage cherche lui-même à rejoindre RTMW, quatre règles évitent qu'il se juge sur sa propre cible :
+\begin{itemize}
+    \item \textbf{des images retirées} : une image sur 5 est exclue du recalage, et l'erreur est lue sur ces images seulement ;
+    \item \textbf{un autre modèle} : les mains sont recalées sur RTMW et jugées sur le modèle de main, que le recalage ne voit pas ;
+    \item \textbf{seulement les points vus} : un point 2D compte s'il est dans l'image, sur le masque de sa personne et sûr (score
+    RTMW au-dessus de 1,5, poids plein à 3), sans quoi la mesure récompenserait un avatar qui suit un point inventé ;
+    \item \textbf{le mouvement autant que la position} : un avatar figé à la pose moyenne a une petite erreur et aucun mouvement. La
+    fidélité est donc aussi mesurée par l'amplitude et la vitesse de pointe de chaque point, rapportées à celles de l'image, et le
+    tremblement de l'avatar est comparé à celui du détecteur.
+\end{itemize}
+Les erreurs 2D sont rapportées à une taille de la personne, pour comparer des cadrages différents : la taille du torse pour le corps,
+la taille de la main pour les doigts. Les mesures sont faites sur six vidéos de difficulté croissante (tableau~\ref{tab:scenarios} et
+section~\ref{sec:res-dance}) : caméra fixe (V1), film à caméra mobile (AVA), talk-show monté, danse animée (V4), danse montée (V5) et
+danse rapide en plan fixe (V6). Le tableau~\ref{tab:avatar-eval} résume ce que mesure chacune et ce qu'elle ne garantit pas.
+
+\begin{table}[tbp]
+\centering
+\caption{Comment les avatars sont évalués. Torse, main : erreurs rapportées à la taille du torse ou de la main de la personne.}
+\label{tab:avatar-eval}
+\scriptsize
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.0cm}>{\raggedright\arraybackslash}p{3.2cm}>{\raggedright\arraybackslash}p{2.7cm}Yl@{}}
+\toprule
+Propriété & Mesure & Référence & Ce qu'elle ne garantit pas & Résultats \\
+\midrule
+Posture du corps & OKS, PCK@0,05 et PCK des poignets & 200 images annotées à la main (talk-show) & 17 points, une vidéo, pas de
+profondeur & tab.~\ref{tab:motion}, \ref{tab:fixes} \\
+Posture, autres vidéos & Erreur médiane (torse) sur les images retirées du recalage & RTMW, points vus & RTMW peut se tromper sur un
+membre caché & tab.~\ref{tab:fixes}, \ref{tab:reid-res} \\
+Petits et grands mouvements & Amplitude et vitesse de pointe par point, avatar divisé par image & RTMW & Mesure dans l'image : un
+mouvement en profondeur n'est pas vu & tab.~\ref{tab:legs}, \ref{tab:sharp-res} \\
+Stabilité & Accélération p95, pics (point à plus de 40~mm de ses voisines), demi-tours & Interne ; tremblement du détecteur & Lisse ne
+veut pas dire juste & tab.~\ref{tab:motion}, \ref{tab:scenarios} \\
+Mains et doigts & Erreur médiane (main), PCK@0,1 & Modèle de main RTMPose, jamais utilisé comme cible & Environ 40\,\% des points de
+main sont vus & tab.~\ref{tab:hands} \\
+Visage & Corrélation des blendshapes relus sur l'avatar & MediaPipe sur l'original & La relecture sous-estime les fortes expressions ;
+pas de regard & tab.~\ref{tab:face} \\
+Taille, silhouette & IoU silhouette--masque ; écart de taille dans un plan & Masque SAM3 & Pas la profondeur absolue &
+tab.~\ref{tab:scenarios} \\
+Même personne d'un plan à l'autre & Part des personnes bien attribuées & 297 personnes étiquetées (talk-show) & Mesurée avant la
+ré-identification apprise, qui est jugée à l'œil sur V5 & tab.~\ref{tab:people} \\
+Qui parle & Part des mots ou du temps au bon locuteur & Sous-titres, micros, AVA-ActiveSpeaker & Trois vidéos & tab.~\ref{tab:speakers} \\
+Lisible par un outil & ViTPose relu sur la vidéo rendue, OKS & 200 images annotées & Faite avant les recalages &
+tab.~\ref{tab:res-utility} \\
+Identité retirée & Rank-1, mAP d'attaquants d'apparence, de morphologie, de démarche & MEVID & Attaquants sans entraînement sur les
+avatars & sec.~\ref{sec:res-identity} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Ce que ces mesures ne couvrent pas.} Aucune ne donne l'erreur 3D absolue d'une articulation, ni la profondeur, ni quel pied
+est devant l'autre : il faut pour cela une base avec capture de mouvement. Aucune ne dit non plus si une analyse faite sur les seuls
+avatars, par exemple de la démarche, donne le même résultat que sur la personne réelle, ni si un psychologue y voit les mêmes
+comportements. Ces manques sont repris dans les limites (section~\ref{sec:limits-avatars}).
+
 \section{Étude préliminaire : ce que les maillages doivent corriger}
 \label{sec:mesh-state}
 
@@ -3081,24 +3150,82 @@ Plusieurs écueils rencontrés valent d'être notés, car ils faussent silencieu
 \end{itemize}
 
 \section{Limites}
+\label{sec:limits}
+
+\subsection{Première phase : modèles de pose 2D}
 
 \begin{itemize}
     \item Échantillons réduits (50 et 8 images COCO, une seule personne annotée par image) : les comparaisons
     relatives sont valides, pas les valeurs absolues face à val2017 complet. Le sous-comptage de DETRPose sur les
     scènes très peuplées (1 personne trouvée sur 26 au seuil 0,5) n'est pas capturé par ce protocole.
     \item Une seule vidéo pour la stabilité, sans vérité terrain ; le jerk est biaisé par le lissage de MediaPipe.
-    \item L'occlusion mutuelle, cas réel de psifx, n'est pas évaluée spécifiquement (CrowdPose non utilisé).
+    \item L'occlusion mutuelle n'a été évaluée qu'après coup, sur OCHuman (section~\ref{sec:phase2-reunion}) ; CrowdPose n'est pas
+    utilisé.
     \item Les intégrations ne suivent qu'une personne par vidéo, comme MediaPipe ; le multi-personnes passe par les
     masques SAM3.
     \item Licence de Sapiens2 non validée ; Sapiens2-1B non re-mesuré dans la dernière passe.
-    \item Avatars : pas de vérité terrain 3D ni de doigts annotés. Les mains et le corps sont jugés contre les meilleurs détecteurs
-    2D, eux-mêmes faillibles (points hors cadre, personnages non humains) ; la relecture du visage sous-estime les fortes
-    expressions.
-    \item MHR n'a ni globes oculaires (pas de regard ni de clignement) ni vêtements : manteaux, jupes et queue ne sont pas
-    représentables.
-    \item La ré-identification entre plans et les corrections de fidélité ont été réglées sur cinq vidéos, dont deux danses ; une image
-    de flash ou de transition très floue reste mal estimée.
 \end{itemize}
+
+\subsection{Seconde phase : avatars}
+\label{sec:limits-avatars}
+
+\paragraph{Limites de l'évaluation.} Elles bornent tout ce qui suit (section~\ref{sec:avatar-eval}) :
+\begin{itemize}
+    \item \textbf{pas de vérité terrain 3D} : la profondeur, l'erreur 3D des articulations et l'ordre des pieds ne sont pas mesurés ;
+    \item \textbf{des références 2D faillibles} : hors des 200 images annotées, l'avatar est jugé contre RTMW, qui invente des membres
+    cachés (filtrés par le score, pas supprimés) ;
+    \item \textbf{peu de vidéos} : les seuils et les corrections ont été réglés sur six vidéos, dont une seule est annotée à la main ;
+    le seuil des couleurs a été choisi sur les étiquettes mêmes qui le mesurent, et la ré-identification apprise n'a été vérifiée
+    qu'à l'œil sur V5 ;
+    \item \textbf{des mesures à refaire} : la relecture par ViTPose date d'avant les recalages, et les mesures d'utilité dans le temps
+    (gestes, tête, bouche, interaction, tableau~\ref{tab:utility}) ne sont pas faites ;
+    \item \textbf{pas d'analyse en aval ni de perception} : rien ne montre encore qu'une analyse de démarche ou de mouvement faite sur
+    les seuls avatars donne le même résultat que sur la personne, ni qu'un psychologue y voit les mêmes comportements.
+\end{itemize}
+
+\paragraph{Conditions où l'avatar est moins fidèle.} Le tableau~\ref{tab:limits-avatars} les classe, avec la mesure qui les chiffre.
+
+\begin{table}[tbp]
+\centering
+\caption{Limites des avatars, par condition. Corrigeable : \enquote{oui} dans ce cadre, \enquote{en partie}, ou \enquote{modèle} (limite
+de SAM~3D Body, de MHR ou des détecteurs).}
+\label{tab:limits-avatars}
+\scriptsize
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.3cm}Y>{\raggedright\arraybackslash}p{3.6cm}l@{}}
+\toprule
+Condition & Ce qui se passe & Mesure & Corrigeable \\
+\midrule
+Mouvements rapides et secs & Les gestes sont rendus, mais moins vifs : la vitesse de pointe n'est pas toujours atteinte, et le
+lissage peut garder quelques images de retard & V5 : vitesse de pointe 0,64 à 0,95 de l'image (amplitude 0,96 à 1,05) ;
+talk-show, avant recalage : poignets jusqu'à 100~px en retard & En partie \\
+Image floue, flash, transition & Une image ratée par SAM~3D Body ; le recalage ne la rattrape pas & V5, image du flash : 110 à
+150~px d'erreur & Oui \\
+Expressions du visage & Le sourire passe, les autres expressions moins ; ni clignement ni regard (MHR n'a pas de globes oculaires) ;
+visage peu lu de profil, de dos ou en petit & Corrélation pondérée 0,33 (sourire 0,74) ; visage lu de 28 à 99,7\,\% des images &
+En partie \\
+Membres cachés & Sous une table ou derrière quelqu'un, le modèle invente le membre ; le recalage ne le tient que s'il touche le bord
+du cadre & Talk-show : chevilles jamais vues ; environ 40\,\% des points de main vus ; genou de V5 pendant le saut & Modèle \\
+Profondeur et pieds & La profondeur est lissée à 2~Hz ; quel pied est devant n'est pas vérifié & Pas de vérité terrain & À mesurer \\
+Montage et gros plans & La taille de l'avatar suit le cadrage ; une focale fixe est supposée & Taille juste à 0,87--1,07 sur le
+visage ; caméra mobile : 7 à 9\,\% de variation & En partie \\
+Vêtements amples, non-humain & Jupe, manteau, queue, cheveux ne sont pas représentables & V4 : IoU silhouette 0,54, 293 pics par
+minute & Modèle \\
+Personnes qui se touchent & Le voisin est masqué avant la lecture 2D ; les erreurs restent plus grandes pendant le contact & V5,
+poussée : cheville de 3 à 44~px & En partie \\
+Fond & Halo du décor jamais vu, taches là où le décor n'est vu que pendant une transition ; 47 plans sur 115 du talk-show sans fond
+& 68 plans sur 115 avec fond & En partie \\
+Qui parle & Deux voix réunies par la diarisation ne se séparent plus ; une voix derrière la caméra va à une personne vue & 92,1\,\%
+des mots au bon locuteur & En partie \\
+Coût & SAM~3D Body sur chaque image, une personne à la fois, sur un GPU de 8~Go & 0,84~s par image calculée ; 2~h~43 pour 5~min
+en mode \code{full} & En partie \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Ces limites ne remettent pas en cause le cas d'utilisation, où le comportement doit rester observable : posture, orientation, grands
+gestes, tapes de pied et sourire sont rendus. Elles disent en revanche où un chercheur doit se méfier d'une analyse fine faite sur les
+seuls avatars : vitesse de pointe des gestes brusques, membres cachés, regard et clignements, profondeur. Les corrections possibles
+sont reprises dans les travaux futurs (chapitre~\ref{chap:futur}).
 
 \section{Retirer l'apparence : ce que disent les premières mesures}
 \label{sec:disc-avatars}
