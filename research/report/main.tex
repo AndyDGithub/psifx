@@ -884,8 +884,8 @@ Visage & Corrélation des blendshapes relus sur l'avatar & MediaPipe sur l'origi
 pas de regard & tab.~\ref{tab:face} \\
 Taille, silhouette & IoU silhouette--masque ; écart de taille dans un plan & Masque SAM3 & Pas la profondeur absolue &
 tab.~\ref{tab:scenarios} \\
-Même personne d'un plan à l'autre & Part des personnes bien attribuées & 297 personnes étiquetées (talk-show) & Mesurée avant la
-ré-identification apprise, qui est jugée à l'œil sur V5 & tab.~\ref{tab:people} \\
+Même personne d'un plan à l'autre & Part des personnes bien attribuées & 276 personnes étiquetées (talk-show) & Une seule vidéo
+étiquetée ; V5 jugée à l'œil & tab.~\ref{tab:people}, \ref{tab:reid-labels} \\
 Qui parle & Part des mots ou du temps au bon locuteur & Sous-titres, micros, AVA-ActiveSpeaker & Trois vidéos & tab.~\ref{tab:speakers} \\
 Lisible par un outil & ViTPose relu sur la vidéo rendue, OKS & 200 images annotées & Faite avant les recalages &
 tab.~\ref{tab:res-utility} \\
@@ -2865,6 +2865,40 @@ Talk-show & 0,0200 / 0,0216 $\to$ 0,0193 / 0,0221 & 0,0064 / 0,0086 $\to$ 0,0067
     l'explicateur ; des taches de couleur sur le fond du plan large, là où le décor n'est vu que pendant la transition du logo.
 \end{itemize}
 
+\paragraph{Mesure sur les étiquettes du talk-show.} La ré-identification a été réglée sur V5 ; les 276 personnes étiquetées du
+talk-show (section~\ref{sec:res-people}), qu'elle n'a jamais vues, la jugent (\code{people_label_eval.py}). L'appariement d'une
+étiquette à un maillage a été corrigé en passant : il comparait la boîte annotée à celle des 70 points du modèle, alors qu'en gros plan
+le modèle invente des jambes loin sous l'image. En ramenant les points dans l'image, 265 étiquettes sur 276 trouvent leur maillage, au
+lieu de 176. Le score \enquote{strict} demande en plus que l'explicateur soit une personne à part et que les autres incrustations
+(danseurs en écran partagé, affiche) n'aient pas d'avatar (tableau~\ref{tab:reid-labels}).
+
+\begin{table}[H]
+\centering
+\caption{Personnes du talk-show bien attribuées. Majoritaire : chaque personne prédite prend son étiquette la plus fréquente
+(règle du tableau~\ref{tab:people}). Strict : explicateur à part, incrustations sans avatar.}
+\label{tab:reid-labels}
+\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Méthode & Majoritaire, 176 & Majoritaire, 265 & Strict, 265 \\
+\midrule
+Pistes SAM3 telles quelles & 94,9\,\% & 95,8\,\% & 95,8\,\% \\
+Couleurs du masque & 96,6\,\% & 97,7\,\% & 97,0\,\% \\
+\textbf{Ré-identification DINOv2} & \textbf{100\,\%} & \textbf{100\,\%} & \textbf{99,2\,\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+    \item \textbf{Aucune confusion entre l'homme et la femme} (117 et 137 étiquettes), et l'explicateur devient une troisième personne,
+    là où les couleurs le confondaient avec l'animateur (6 étiquettes).
+    \item \textbf{Les deux erreurs restantes montrent un vrai défaut} : le plan central de l'explicateur (images 6250 à 6442, environ
+    3~s) avait été écarté comme \enquote{autre} avant la ré-identification, qui ne reprend pas ces morceaux. L'explicateur n'a donc pas
+    d'avatar pendant ce plan.
+    \item La mesure ne vaut que pour ce talk-show, où les personnes se distinguent bien ; les danseurs de V5, vêtus de la même façon,
+    n'ont pas d'étiquettes.
+\end{itemize}
+
 \section{Utilité : un outil lit-il encore le corps sur l'avatar ?}
 \label{sec:res-utility}
 
@@ -3175,8 +3209,7 @@ Plusieurs écueils rencontrés valent d'être notés, car ils faussent silencieu
     \item \textbf{des références 2D faillibles} : hors des 200 images annotées, l'avatar est jugé contre RTMW, qui invente des membres
     cachés (filtrés par le score, pas supprimés) ;
     \item \textbf{peu de vidéos} : les seuils et les corrections ont été réglés sur six vidéos, dont une seule est annotée à la main ;
-    le seuil des couleurs a été choisi sur les étiquettes mêmes qui le mesurent, et la ré-identification apprise n'a été vérifiée
-    qu'à l'œil sur V5 ;
+    la ré-identification apprise est mesurée sur le seul talk-show (100\,\% des étiquettes), et jugée à l'œil sur les danses ;
     \item \textbf{des mesures à refaire} : la relecture par ViTPose date d'avant les recalages, et les mesures d'utilité dans le temps
     (gestes, tête, bouche, interaction, tableau~\ref{tab:utility}) ne sont pas faites ;
     \item \textbf{pas d'analyse en aval ni de perception} : rien ne montre encore qu'une analyse de démarche ou de mouvement faite sur
@@ -3205,6 +3238,8 @@ visage peu lu de profil, de dos ou en petit & Corrélation pondérée 0,33 (sour
 En partie \\
 Membres cachés & Sous une table ou derrière quelqu'un, le modèle invente le membre ; le recalage ne le tient que s'il touche le bord
 du cadre & Talk-show : chevilles jamais vues ; environ 40\,\% des points de main vus ; genou de V5 pendant le saut & Modèle \\
+Morceau écarté avant la ré-identification & Un plan entier sans avatar : la ré-identification ne reprend pas les morceaux déjà
+écartés & Talk-show : plan central de l'explicateur (3~s) & Oui \\
 Profondeur et pieds & La profondeur est lissée à 2~Hz ; quel pied est devant n'est pas vérifié & Pas de vérité terrain & À mesurer \\
 Montage et gros plans & La taille de l'avatar suit le cadrage ; une focale fixe est supposée & Taille juste à 0,87--1,07 sur le
 visage ; caméra mobile : 7 à 9\,\% de variation & En partie \\
