@@ -2849,7 +2849,7 @@ V5 & 0,0174 / 0,0246 $\to$ 0,0147 / 0,024 & -- \\
 V6 (jamais au bord) & 0,0167 $\to$ 0,0167 & inchangée \\
 AVA & 0,0172 / 0,0275 $\to$ 0,0165 / 0,024 & 0,012 / 0,024 $\to$ 0,011 / 0,022 \\
 V1 & 0,0127 $\to$ 0,0116 & 0,0118 $\to$ 0,0132 \\
-Talk-show & 0,0200 / 0,0216 $\to$ 0,0193 / 0,0221 & 0,0064 / 0,0086 $\to$ 0,0067 / 0,0090 \\
+Talk-show & 0,0200 / 0,0216 $\to$ 0,0193 / 0,0221 & 0,0064 / 0,0086 $\to$ 0,0067 / 0,0088 \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -2884,7 +2884,8 @@ Méthode & Majoritaire, 176 & Majoritaire, 265 & Strict, 265 \\
 \midrule
 Pistes SAM3 telles quelles & 94,9\,\% & 95,8\,\% & 95,8\,\% \\
 Couleurs du masque & 96,6\,\% & 97,7\,\% & 97,0\,\% \\
-\textbf{Ré-identification DINOv2} & \textbf{100\,\%} & \textbf{100\,\%} & \textbf{99,2\,\%} \\
+Ré-identification DINOv2 & 100\,\% & 100\,\% & 99,2\,\% \\
+\textbf{\ldots{} et morceaux écartés re-jugés} & \textbf{100\,\%} & \textbf{100\,\%} & \textbf{100\,\%} \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -2892,9 +2893,14 @@ Couleurs du masque & 96,6\,\% & 97,7\,\% & 97,0\,\% \\
 \begin{itemize}
     \item \textbf{Aucune confusion entre l'homme et la femme} (117 et 137 étiquettes), et l'explicateur devient une troisième personne,
     là où les couleurs le confondaient avec l'animateur (6 étiquettes).
-    \item \textbf{Les deux erreurs restantes montrent un vrai défaut} : le plan central de l'explicateur (images 6250 à 6442, environ
-    3~s) avait été écarté comme \enquote{autre} avant la ré-identification, qui ne reprend pas ces morceaux. L'explicateur n'a donc pas
-    d'avatar pendant ce plan.
+    \item \textbf{Les deux erreurs de la première version montraient un vrai défaut} : le plan central de l'explicateur (images 6250 à
+    6442, environ 3~s) avait été écarté comme \enquote{autre} par la règle des couleurs, et la ré-identification ne reprenait pas ces
+    morceaux. L'explicateur n'avait donc pas d'avatar pendant ce plan.
+    \item \textbf{Correction} : un morceau écarté plus tôt est maintenant re-jugé sur son apparence seule, s'il dure au moins 5 images.
+    Il ne rejoint une personne que si sa ressemblance atteint le seuil (0,55) et si cette personne n'est pas déjà sur ses images. Deux
+    morceaux changent : le plan de l'explicateur (ressemblance 0,70) et un plan large où la femme est à moitié cachée par le logo
+    (images 1500 à 1684, 0,55). Les morceaux d'une image, comme la photo d'une actrice, restent écartés. Le score strict passe à
+    100\,\%, et l'explicateur a son avatar sur 752 images au lieu de 558.
     \item La mesure ne vaut que pour ce talk-show, où les personnes se distinguent bien ; les danseurs de V5, vêtus de la même façon,
     n'ont pas d'étiquettes.
 \end{itemize}
@@ -3238,8 +3244,8 @@ visage peu lu de profil, de dos ou en petit & Corrélation pondérée 0,33 (sour
 En partie \\
 Membres cachés & Sous une table ou derrière quelqu'un, le modèle invente le membre ; le recalage ne le tient que s'il touche le bord
 du cadre & Talk-show : chevilles jamais vues ; environ 40\,\% des points de main vus ; genou de V5 pendant le saut & Modèle \\
-Morceau écarté avant la ré-identification & Un plan entier sans avatar : la ré-identification ne reprend pas les morceaux déjà
-écartés & Talk-show : plan central de l'explicateur (3~s) & Oui \\
+Personne non segmentée & Une personne presque cachée (par un logo, un cadre) n'a pas de masque SAM3, donc pas d'avatar ; le décor
+la remplace par des taches & Talk-show : l'homme derrière le logo du plan large (6~s) & Oui \\
 Profondeur et pieds & La profondeur est lissée à 2~Hz ; quel pied est devant n'est pas vérifié & Pas de vérité terrain & À mesurer \\
 Montage et gros plans & La taille de l'avatar suit le cadrage ; une focale fixe est supposée & Taille juste à 0,87--1,07 sur le
 visage ; caméra mobile : 7 à 9\,\% de variation & En partie \\
