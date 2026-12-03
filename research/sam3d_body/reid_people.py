@@ -20,7 +20,11 @@ groups never merge if they share a frame (a frame cannot show the same person tw
 similarity is above ``--threshold`` (or down to ``--people`` groups if the number is known). Shorter pieces (a
 dancer entering or leaving the frame, a few pixels on the border) are too small to judge: they take the person of
 the adjacent piece of the same track in the same shot when it is free on their frames, otherwise the most similar
-free group above the threshold, otherwise they are set aside as ``"other"`` (no avatar): a few frames like nobody
+free group above the threshold, otherwise they are set aside as ``"other"`` (no avatar). Pieces the input had
+already set aside as ``"other"`` (an older color rule) get the same second chance when they last ``--min_frames``,
+by appearance only: on the
+talk-show, the explainer's middle shot had been set aside and kept no avatar for 3 s (``--keep_other`` to skip). Still
+pictures (``"picture"``) always stay out. Set aside: a few frames like nobody
 else are a poster or a passing picture more often than a new person (talk-show, frame 646: an actress's photo). Person numbers follow the input where possible (the group
 holding most frames of person k gets number k), so colors stay the same for unchanged videos.
 
@@ -133,6 +137,8 @@ def main():
     parser.add_argument("--min_head", type=float, default=24, help="smallest head crop (pixels)")
     parser.add_argument("--threshold", type=float, default=0.55, help="lowest similarity of one person's groups")
     parser.add_argument("--people", type=int, help="number of people, if known: merge down to it")
+    parser.add_argument("--keep_other", action="store_true",
+                        help="keep the input's \"other\" pieces set aside instead of re-judging them")
     parser.add_argument("--device", default="cuda")
     args = parser.parse_args()
 
@@ -142,9 +148,12 @@ def main():
         if not path.exists():
             sys.exit(f"error: missing {path}")
     people = json.loads(source.read_text())
-    # Pieces set aside before ("picture", "other": not a person of the scene) stay as they are.
-    pieces = [p for p in people["assignment"] if isinstance(p["person"], int)]
-    if not pieces:
+    # Still pictures stay out. Pieces set aside as "other" by an earlier rule are re-judged by appearance below
+    # (never clustered on their own: they join a person or stay "other").
+    pieces = [p for p in people["assignment"]
+              if isinstance(p["person"], int) or (p["person"] == "other" and not args.keep_other)]
+    candidate = [not isinstance(p["person"], int) for p in pieces]
+    if not any(isinstance(p["person"], int) for p in pieces):
         sys.exit(f"error: no piece in {source}")
 
     embed = Embedder(args.model, args.device)
@@ -177,7 +186,7 @@ def main():
                 sim[i, j] = float(np.mean(parts))
     span = [set(range(p["frames"][0], p["frames"][1] + 1)) for p in pieces]
     length = np.array([len(s) for s in span])
-    judged = [i for i in range(n) if length[i] >= args.min_frames and len(features[i][0])]
+    judged = [i for i in range(n) if length[i] >= args.min_frames and len(features[i][0]) and not candidate[i]]
 
     # Average-linkage clustering with cannot-link (shared frames).
     groups = [[i] for i in judged]
@@ -209,7 +218,12 @@ def main():
         p = pieces[i]
         neighbours = [j for j in group_of if pieces[j]["track"] == p["track"] and pieces[j]["shot"] == p["shot"]
                       and min(abs(pieces[j]["frames"][0] - p["frames"][1]), abs(p["frames"][0] - pieces[j]["frames"][1])) <= 2]
-        choice = next((group_of[j] for j in neighbours if free(group_of[j])), None)
+        # A piece set aside before must be long enough to judge (one frame of a poster can look like anyone) and look
+        # like the person: being next to it on the same track is not enough.
+        if candidate[i] and length[i] < args.min_frames:
+            print(f"piece {names[i]}: set aside before, too short to re-judge (other)")
+            continue
+        choice = None if candidate[i] else next((group_of[j] for j in neighbours if free(group_of[j])), None)
         how = "next to its own track"
         if choice is None:
             scores = [(linkage([i], groups[g]) if free(g) else -np.inf, g) for g in range(len(groups))]
@@ -227,10 +241,11 @@ def main():
     # colors stay the same for videos already right.
     from scipy.optimize import linear_sum_assignment
 
-    before = sorted({p["person"] for p in pieces})
+    before = sorted({p["person"] for p in pieces if isinstance(p["person"], int)})
     count = np.zeros((len(groups), len(before)))
     for i, g in group_of.items():
-        count[g, before.index(pieces[i]["person"])] += length[i]
+        if not candidate[i]:
+            count[g, before.index(pieces[i]["person"])] += length[i]
     rows, cols = linear_sum_assignment(-count)
     number = {int(g): int(before[c]) for g, c in zip(rows, cols) if count[g, c] > 0}
     spare = max(before) + 1
