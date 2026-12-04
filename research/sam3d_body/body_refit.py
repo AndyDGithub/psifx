@@ -299,11 +299,13 @@ def main():
                              "the avatar's head size already matches the image within 0.87-1.07 in every shot, the "
                              "x2.35 close-up error measured before came from detector points invented out of the "
                              "frame; refitting the depth kept OKS (0.843 vs 0.841) and tripled the jitter)")
-    parser.add_argument("--keep_depth", type=float, default=0.0,
+    parser.add_argument("--keep_depth", type=float, default=3.0,
                         help="weight of the change of each point's depth relative to the hips (torsos), against the "
                              "starting pose. The 2D points say nothing about depth, yet the fit moved the limbs along "
                              "the viewing ray: on MoVi (motion capture), the hidden wrist seen from the side went from "
-                             "130 to 300 mm of 3D error. 0: off")
+                             "130 to 300 mm of 3D error. 3 (chosen on MoVi subject 1, tested on subjects 2-5): 3D error back to "
+                             "the smoothed input (PA-MPJPE 41.1 / 45.7 mm against 48.2 / 53.1 without, front / side), "
+                             "talk-show OKS 0.855 against 0.858. 0: off")
     parser.add_argument("--depth_prior", type=float, default=1.0, help="cost of a log depth change of 1")
     parser.add_argument("--silhouette", type=float, default=100.0,
                         help="weight of the silhouette term on frames where the person touches the picture's border "
