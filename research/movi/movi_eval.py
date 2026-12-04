@@ -13,7 +13,7 @@ picture) and compares, per action, for each avatar stage given by ``--params``:
 2. **Foot order**: on the frames where the ankles are more than ``--min_feet`` apart along the walking direction,
    share of frames where the avatar has the same foot in front as the subject. A depth swap of the legs shows here.
 3. **Gait** (walking, jogging): a step is the feet passing each other (signed ankle separation along the walking
-   direction crossing from under -5 cm to over +5 cm); cadence = 60 / median step time (steps per minute), step
+   direction crossing from under -5 cm to over +5 cm); cadence = steps per minute between the first and last crossing, step
    length = median of the largest ankle separation between two crossings (m), knee range (max - min of the knee angle, degrees, median over legs)
    and hip range (thigh against the trunk). Each one avatar vs mocap.
 4. **Fast moves** (all actions): for the wrists and ankles relative to the hip centre, amplitude (p95 - p5 of the
@@ -132,7 +132,9 @@ def gait(x, direction=None, fps=30.0):
     n = len(knee) // 2
     return {
         "steps": len(steps),
-        "cadence_spm": float(60 * fps / np.median(steps)) if len(steps) >= 3 else float("nan"),
+        # Steps over the time from the first to the last crossing: a median of whole frames jumps (6 or 7 frames
+        # per jogging step: 138 or 129 steps per minute).
+        "cadence_spm": float(60 * fps * len(steps) / (crossings[-1] - crossings[0])) if len(steps) >= 3 else float("nan"),
         "step_length_m": float(np.median(length)) if len(steps) >= 3 else float("nan"),
         "knee_range_deg": float(np.median([rng(knee[:n]), rng(knee[n:])])),
         "hip_range_deg": float(np.median([rng(h) for h in hip])),
