@@ -160,6 +160,11 @@ def gm_scale(it: int, args) -> float:
     return max(GM_SCALE, args.gm_start / 1.4 ** k)
 
 
+def relative_depth(points: torch.Tensor) -> torch.Tensor:
+    """(n, k) depth of each point (cm, MHR z axis, the camera's viewing axis) minus the hips' mean depth."""
+    return points[..., 2] - points[:, HIPS, 2].mean(1, keepdim=True)
+
+
 def silhouette_points(uv: torch.Tensor) -> torch.Tensor:
     """(n, 23 + segments, 2): the 23 projected points and the middles of the limb segments."""
     a, b = zip(*SEGMENTS)
@@ -192,6 +197,9 @@ def fit_chunk(mhr, params, cam_t, focal, center, target, weight, size, link, twe
     move_cam = args.depth or (use_sil and args.edge_shift)
     optimizer = torch.optim.Adam([delta, cam] if move_cam else [delta], lr=args.lr)
     accel_ok = (link[1:-1] & link[2:]).float()[:, None] * tweight[1:-1]  # (n-2, free values)
+    if args.keep_depth > 0:
+        with torch.no_grad():
+            depth0 = relative_depth(attached(skeleton_state(mhr, params), joints, local))
     for it in range(args.iterations):
         gm = gm_scale(it, args)
         # Cosine decay of the step to 1 %: at a constant step Adam hovers around the optimum, frame by frame
@@ -201,7 +209,8 @@ def fit_chunk(mhr, params, cam_t, focal, center, target, weight, size, link, twe
                 group["lr"] = args.lr * (0.01 + 0.99 * 0.5 * (1 + np.cos(np.pi * it / args.iterations)))
         p = params.clone()
         p[:, free] = p[:, free] + delta
-        uv = project(attached(skeleton_state(mhr, p), joints, local), moved_camera(cam_t, cam), focal, center)
+        points = attached(skeleton_state(mhr, p), joints, local)
+        uv = project(points, moved_camera(cam_t, cam), focal, center)
         r2 = ((uv - target) ** 2).sum(-1) / size[:, None] ** 2
         # sigma^2 r^2 / (sigma^2 + r^2), divided by GM_SCALE^2: quadratic near 0 whatever sigma (SMPLify's form), and
         # the former r^2 / (r^2 + GM_SCALE^2) at the end of the annealing.
@@ -212,6 +221,10 @@ def fit_chunk(mhr, params, cam_t, focal, center, target, weight, size, link, twe
         temporal = ((temporal_w * acc ** 2 * accel_ok).sum() + (args.temporal * args.depth_temporal
                     * (cam_acc ** 2).sum(1) * accel_ok.mean(1)).sum()) / len(params)
         loss = data + args.prior * prior + temporal
+        if args.keep_depth > 0:
+            # Change of each point's depth relative to the hips, in torsos (0.5 m), as the data term's units.
+            shift = (relative_depth(points) - depth0) / 50.0
+            loss = loss + args.keep_depth * (shift ** 2).sum() / len(params) / GM_SCALE ** 2
         if use_sil:
             off = off_silhouette(silhouette_points(uv), dist, args.sil_scale) / size[:, None]
             loss = loss + args.silhouette * (edge[:, None] * off ** 2).sum() / len(params)
@@ -286,6 +299,13 @@ def main():
                              "the avatar's head size already matches the image within 0.87-1.07 in every shot, the "
                              "x2.35 close-up error measured before came from detector points invented out of the "
                              "frame; refitting the depth kept OKS (0.843 vs 0.841) and tripled the jitter)")
+    parser.add_argument("--keep_depth", type=float, default=3.0,
+                        help="weight of the change of each point's depth relative to the hips (torsos), against the "
+                             "starting pose. The 2D points say nothing about depth, yet the fit moved the limbs along "
+                             "the viewing ray: on MoVi (motion capture), the hidden wrist seen from the side went from "
+                             "130 to 300 mm of 3D error. 3 (chosen on MoVi subject 1, tested on subjects 2-5): 3D error back to "
+                             "the smoothed input (PA-MPJPE 41.1 / 45.7 mm against 48.2 / 53.1 without, front / side), "
+                             "talk-show OKS 0.855 against 0.858. 0: off")
     parser.add_argument("--depth_prior", type=float, default=1.0, help="cost of a log depth change of 1")
     parser.add_argument("--silhouette", type=float, default=100.0,
                         help="weight of the silhouette term on frames where the person touches the picture's border "
