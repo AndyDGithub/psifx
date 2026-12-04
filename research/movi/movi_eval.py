@@ -94,17 +94,21 @@ def angle(a, b, c):
     return np.degrees(np.arccos(np.clip(cos, -1, 1)))
 
 
-def gait(x, fps=30.0):
-    """Cadence, step length, knee and hip range from joints (n, 12, 3); NaN when too few steps."""
+def gait(x, direction=None, fps=30.0):
+    """Cadence, step length, knee and hip range from joints (n, 12, 3); NaN when too few steps.
+
+    ``direction``: the walking direction, taken from the mocap and given to the avatar, so both signed separations
+    use the same axis and sign (an SVD axis has an arbitrary sign)."""
     hips = (x[:, J["LHIP"]] + x[:, J["RHIP"]]) / 2
     shoulders = (x[:, J["LSJC"]] + x[:, J["RSJC"]]) / 2
     # Walking direction: main horizontal direction of the hip path (the subject walks back and forth in MoVi), or of
     # the ankle separation when the hips barely move (jogging on a short line).
     sep = x[:, J["LAJC"]] - x[:, J["RAJC"]]
-    flat = np.delete(sep, 1, axis=1)  # camera y is vertical
-    flat = flat[~np.isnan(flat).any(-1)]
-    flat = flat - flat.mean(0)
-    direction = np.linalg.svd(flat, full_matrices=False)[2][0]
+    if direction is None:
+        flat = np.delete(sep, 1, axis=1)  # camera y is vertical
+        flat = flat[~np.isnan(flat).any(-1)]
+        flat = flat - flat.mean(0)
+        direction = np.linalg.svd(flat, full_matrices=False)[2][0]
     signed = np.delete(sep, 1, axis=1) @ direction
     distance = np.abs(signed)
     gap = np.isnan(distance)
@@ -132,7 +136,7 @@ def gait(x, fps=30.0):
         "step_length_m": float(np.median(length)) if len(steps) >= 3 else float("nan"),
         "knee_range_deg": float(np.median([rng(knee[:n]), rng(knee[n:])])),
         "hip_range_deg": float(np.median([rng(h) for h in hip])),
-    }, signed
+    }, signed, direction
 
 
 def moves(pred, true, fps=30.0):
@@ -234,8 +238,8 @@ def main():
                        "root_depth_mm": float(np.median(np.abs(hp[:, 2] - ht[:, 2])) * 1000),
                        "per_joint_pa_mm": {name: float(np.nanmean(np.linalg.norm(pa[:, i] - t[:, i], axis=-1)) * 1000)
                                            for i, (name, _) in enumerate(PAIRS)}}
-                g_true, s_true = gait(t)
-                g_pred, s_pred = gait(p)
+                g_true, s_true, direction = gait(t)
+                g_pred, s_pred, _ = gait(p, direction)
                 apart = (np.abs(s_true) > args.min_feet) & ~np.isnan(s_pred)
                 if clip["action"] in FEET and apart.any():  # only where the feet move one past the other
                     row["foot_order"] = float(np.mean(np.sign(s_pred[apart]) == np.sign(s_true[apart])))
