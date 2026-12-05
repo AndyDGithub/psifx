@@ -97,7 +97,7 @@
     {\Huge\bfseries Estimation de pose humaine dans psifx :\\[0.3cm]
     choisir, intégrer et optimiser des modèles récents\\[1cm]}
 
-    {\Large Travail de Master -- Rapport, version 10}\\[2cm]
+    {\Large Travail de Master -- Rapport, version 16}\\[2cm]
 
     {\large Andy Montaru}\\[1cm]
 
@@ -116,64 +116,35 @@
 \chapter*{Résumé}
 \addcontentsline{toc}{chapter}{Résumé}
 
-psifx \cite{psifx2024} est une bibliothèque Python d'extraction de caractéristiques destinée à la recherche en
-sciences humaines (interactions sociales filmées). Son unique backend d'estimation de pose humaine, MediaPipe, est
-léger mais nettement moins précis que les modèles récents. Ce travail cherche à choisir de manière objective et
-reproductible quel(s) modèle(s) intégrer à psifx, en tenant compte non seulement de la précision, mais aussi de la
-stabilité temporelle, du coût de calcul, de la licence et de la cohérence avec l'architecture existante.
+\paragraph{Problème.} psifx \cite{psifx2024} est une bibliothèque Python qui extrait des données de comportement (pose, parole,
+transcription) de vidéos d'interactions sociales, pour des chercheurs en psychologie. Au début de ce travail, il lui manquait deux
+choses. Son seul outil de pose humaine, MediaPipe, est nettement moins précis que les modèles récents. Et les données extraites
+restent des listes de points image par image : psifx ne reconstruit pas le corps en 3D et ne permet pas de montrer le comportement
+filmé sans montrer les personnes, alors que ces vidéos sont des données personnelles.
 
-Après une revue de l'état de l'art (modèles de pose 2D, segmentation et suivi vidéo, méthodologies de mesure de
-précision, littérature en sciences du comportement), un banc de mesure reproductible a été construit sur un
-sous-ensemble de COCO \cite{lin2014coco} et une vidéo d'interaction. Huit configurations ont été comparées :
-MediaPipe, RTMPose, RTMO, DETRPose, ViTPose et trois tailles de Sapiens2. MediaPipe obtient un OKS moyen de 0,235,
-contre 0,830 à 0,890 pour les meilleurs candidats ; Sapiens2 reste impraticable en vidéo (0,9 à 1,3 image/s).
+\paragraph{Objectifs.} Le travail suit donc un seul fil, en deux parties. La première rend les données \textbf{justes} : choisir, de
+façon mesurée et reproductible, quels modèles de pose intégrer à psifx, puis les intégrer. La seconde rend ces données
+\textbf{exploitables} : reproduire la vidéo avec un avatar 3D par personne, qui garde le comportement et retire l'apparence, et mesurer
+ce qui reste du comportement et de l'identité.
 
-Quatre modèles (RTMPose, RTMO, ViTPose, DETRPose) ont ensuite été intégrés à psifx comme remplaçants directs de
-MediaPipe, chacun dans sa propre branche, avec des tests unitaires et un test de non-régression de précision sur
-COCO. Des optimisations d'inférence (fp16, \code{torch.compile}, quantification INT8) ont été mesurées sur chacun.
-Le meilleur gain est obtenu par RTMO en fp16 (+43\,\%, 110 images/s, précision inchangée) ; l'INT8 statique s'est
-révélé à la fois plus lent et nettement moins précis sur ce matériel. Le profilage montre que, pour ViTPose et
-DETRPose, le modèle lui-même ne représente qu'une minorité du temps : les vrais leviers sont le détecteur, le
-prétraitement et, pour DETRPose, le pont entre environnements Python.
+\paragraph{Contributions et résultats, première partie.} Un banc de mesure reproductible compare huit modèles sur COCO
+\cite{lin2014coco} et en vidéo : MediaPipe obtient un OKS de 0,235, contre 0,830 à 0,890 pour les meilleurs candidats. Quatre modèles
+(RTMPose, RTMO, ViTPose, DETRPose) sont intégrés à psifx comme remplaçants directs de MediaPipe, avec des tests et un test de
+non-régression de précision ; RTMO en fp16 gagne 43\,\% de vitesse sans perte. 200 images d'un talk-show annotées à la main montrent que
+le meilleur choix en vidéo réelle est ViTPose (OKS 0,893), pas le meilleur compromis sur COCO. Le test de bout en bout de psifx a aussi
+corrigé le suivi des personnes sur les vidéos montées et modernisé la diarisation et MediaPipe. Cette partie est publiée sur
+\code{main}.
 
-Une seconde phase a approfondi ces résultats et testé psifx de bout en bout. L'écart de ViTPose s'explique par le
-détecteur et n'est pas significatif ; l'échec de l'INT8 vient d'une erreur cumulée dans le modèle de pose et de
-convolutions que l'activation SiLU empêche de fusionner. RTMO et ViTPose sont réunis dans une seule commande, et un
-test sur toute la partie test d'OCHuman complète le test COCO. Sur quatre vidéos réelles (conversation, film,
-talk-show monté, danse), psifx produit des poses, une transcription et des sous-titres attribués à chaque personne,
-réutilisés pour reconstruire une vidéo avec squelettes 2D et 3D. Ce test a fait apparaître une faiblesse du suivi
-SAM3 sur les vidéos montées (57 pistes pour 2 personnes, puis saturation de la mémoire), corrigée par une session
-par plan et une ré-identification par l'apparence : chaque personne garde désormais une seule piste. Deux outils ont
-été modernisés : la diarisation pyannote \code{community-1} estime bien mieux le nombre de locuteurs, en particulier
-dans le bruit, et fait passer le bon locuteur actif de 64,8 à 88,7\,\% sur le film ; MediaPipe passe à l'API
-\enquote{Tasks}, deux fois plus rapide. Enfin, SAM~3D Body, guidé par les masques SAM3, ajoute un maillage 3D
-complet de chaque personne, absent de la bibliothèque d'origine ; sur COCO, son PCK@0,05 (84,4) est proche de celui
-de l'article (86,8). L'ensemble est rassemblé sur une branche et validé dans un environnement installé de zéro.
-
-Le talk-show a ensuite reçu une vérité terrain faite à la main (200 images, 293 personnes, et les sous-titres). Elle change certaines
-conclusions : ViTPose y atteint un OKS de 0,893 dans la chaîne réelle, contre 0,742 pour RTMO-m, le choix par défaut, pourtant
-meilleur compromis sur COCO. La bibliothèque est publiée sur \code{main} (tag \code{tm-v1-optimisations}). La seconde phase reproduit les vidéos avec un avatar 3D par personne, à partir des paramètres du modèle du corps MHR. Le cas
-d'utilisation, proposé par le professeur responsable, est la formation de psychologues : le comportement doit rester observable,
-l'apparence est retirée, sans prétendre à l'anonymat, puisque le mouvement lui-même identifie. Les paramètres reconstruisent le
-maillage à 0,2~mm et pèsent 30 fois moins que les sommets ; des images clés choisies par découpage récursif ramènent le calcul de
-2~h~43 à 18~min pour un OKS de 0,852. Le talk-show est reproduit avec avatars, son et sous-titres. Sur la partie test de MEVID
-(55\,291 découpes de surveillance), la chaîne tient dès 64~px avec un filtre des découpes sans personne ; un attaquant sans
-entraînement retrouve une personne par sa seule morphologie environ trois fois mieux que le hasard, mais pas par un mouvement décrit
-simplement ; CAL, le meilleur modèle publié sur MEVID, reproduit à 52,5\,\% de Rank-1, ne fait pas mieux (3,5\,\%) dès que la
-tenue change. Un outil de pose relit sur l'avatar ce que le modèle 3D a extrait (OKS 0,848), mais les mains restent le point faible.
-Un modèle de démarche publié (GaitGraph2), reproduit sur CASIA-B, reste au niveau du hasard sur MEVID même sur les vidéos
-d'origine, alors que les avatars gardent l'essentiel du mouvement qu'il lit. La fidélité des avatars a ensuite été travaillée. Un
-lissage robuste supprime toutes les téléportations sans aplatir les gestes (PCK des poignets 0,922) ; les expressions du visage,
-que SAM~3D Body ne fournit pas, sont lues par MediaPipe (le sourire relu sur l'avatar passe de 0,16 à 0,74 de corrélation) ; un
-recalage des bras et des doigts sur des détecteurs de mains divise l'erreur des mains par 2,7. Une nouvelle chaîne attribue 92,8\,\%
-des mots du talk-show au bon locuteur, contre 48,1\,\%. Les visualisations de psifx gardent désormais le son. La même chaîne passée
-sur quatre scénarios (montage, caméra fixe, caméra mobile, danse) a donné un catalogue des défauts classés par cause, puis leurs
-corrections : points 2D hors cadre écartés, fond en mosaïque pour la caméra mobile, recalage du corps entier sur RTMW (OKS du talk-show
-de 0,816 à 0,847). Sur deux danses humaines, la fidélité des petits mouvements est devenue la priorité : l'amplitude des pieds passe de
-0,69 à 0,93 de celle de l'image, les tapes de pied et les bras croisés sont rendus, et une ré-identification apprise (DINOv2, corps et
-tête) garde à chaque personne sa couleur d'un plan à l'autre. Cette première version de la nouvelle direction est fusionnée sur
-\code{dev} (tag \code{tm-v2-avatars-dev}). Restent à mesurer l'utilité sur la chaîne actuelle et un attaquant de démarche entraîné sur
-des vidéos de surveillance.
+\paragraph{Contributions et résultats, seconde partie.} La chaîne construite sur psifx, encore sous forme de scripts de recherche, part des masques SAM3, estime le corps de chaque
+personne avec SAM~3D Body et garde les paramètres du modèle du corps MHR, qui séparent la morphologie du mouvement. Ces paramètres
+reconstruisent le maillage à 0,2~mm et pèsent 30 fois moins que les sommets. La chaîne garde une personne par avatar d'un plan à
+l'autre, lisse sans effacer les gestes, recale le corps et les mains sur des détecteurs 2D et lit les expressions du visage. Sur MoVi,
+une base de capture de mouvement, l'avatar est mesuré contre la vérité 3D sur quatre sujets jamais vus pendant les réglages : 41 à
+46~mm d'erreur par articulation après alignement, cadence de marche à moins d'un pas par minute, ordre des pieds juste sur toute la
+marche. Cette mesure a révélé que le recalage 2D déplaçait les membres en profondeur ; corrigé, il ramène l'erreur 3D au niveau d'avant
+le recalage tout en gardant son gain en 2D. Côté identité, sur les vidéos de surveillance de MEVID, un attaquant sans entraînement
+retrouve une personne par sa morphologie environ trois fois mieux que le hasard, mais pas par un mouvement décrit simplement : retirer
+l'apparence n'est pas anonymiser, et ce rapport le mesure au lieu de le supposer.
 
 \tableofcontents
 
@@ -181,116 +152,102 @@ des vidéos de surveillance.
 \chapter{Introduction}
 % =============================================================================
 
+Ce chapitre présente psifx, puis ce qui lui manquait au début de ce travail. Il en tire les questions et les objectifs, résume les
+contributions, et finit par le cas d'utilisation, les questions éthiques et l'évolution du sujet.
+
 \section{Contexte}
 
-psifx (\emph{Psychological and Social Interactions Feature Extraction}) \cite{psifx2024} est une boîte à outils
-open source (Apache 2.0) qui extrait automatiquement des caractéristiques audio, vidéo et textuelles
-d'enregistrements d'interactions humaines, pour des chercheurs en psychologie et en sciences sociales. Côté vidéo,
-psifx intègre au début de ce travail :
+psifx (\emph{Psychological and Social Interactions Feature Extraction}) \cite{psifx2024} est une boîte à outils open source
+(Apache 2.0) qui extrait automatiquement des caractéristiques audio, vidéo et textuelles d'enregistrements d'interactions humaines.
+Elle s'adresse à des chercheurs en psychologie et en sciences sociales, qui étudient par exemple les gestes, la posture ou les tours de
+parole sans tout annoter à la main. Côté vidéo, psifx contient au début de ce travail trois outils :
 \begin{itemize}
     \item la segmentation et le suivi de personnes avec SAM3 \cite{hf_sam3}, via \code{transformers} ;
     \item l'estimation de pose avec MediaPipe Holistic \cite{lugaresi2019mediapipe} (corps, visage, mains) ;
     \item l'analyse faciale avec OpenFace (licence non commerciale).
 \end{itemize}
 
-L'architecture est homogène. Chaque backend est un module rangé dans
-\nolinkurl{psifx/video/<task>/<backend>/}. Il contient un \code{tool.py} (logique) et un \code{command.py} (interface
-en ligne de commande), hérite d'une classe de base commune à la tâche, et produit des archives de sortie
-standardisées (\code{.tar.gz} contenant un fichier JSON par image).
+L'architecture est homogène. Chaque backend est un module rangé dans \nolinkurl{psifx/video/<task>/<backend>/}. Il contient un
+\code{tool.py} (logique) et un \code{command.py} (interface en ligne de commande), hérite d'une classe de base commune à la tâche, et
+produit des archives de sortie standardisées (\code{.tar.gz} contenant un fichier JSON par image). Un nouveau modèle peut donc
+s'ajouter sans changer le reste de la bibliothèque.
 
-\section{Cas d'utilisation et évolution du sujet}
-\label{sec:usecase}
+\section{Problème : ce qui manque à psifx}
+\label{sec:problem}
 
-La première phase de ce travail (chapitres~\ref{chap:sota} à \ref{chap:discussion} pour la pose 2D) a amélioré ce que psifx
-extrait. L'amélioration de la qualité des données extraites a conduit à une nouvelle problématique : leur exploitation et leur 
-représentation visuelle dans des situations d'interaction humaine. Depuis novembre 2026, le travail vise donc une seconde 
-direction, qui le démarque de la bibliothèque d'origine : reproduire la vidéo avec un avatar 3D par personne, à partir des 
-données extraites.
+Toutes les analyses que psifx permet sur le corps reposent sur la pose : si les points sont faux, les gestes, la posture ou la
+démarche qu'on en tire le sont aussi. Le premier manque concerne donc la justesse des données, le second leur usage.
 
-\paragraph{Le cas d'utilisation.} Lors de la réunion du 10 novembre 2026, le professeur responsable a proposé le cas suivant. Un
-psychologue filme des participants, par exemple des personnes avec des troubles de l'attention. La version où chaque personne est
-remplacée par un avatar sert à \textbf{former de futurs psychologues} : \enquote{observez le comportement de ce modèle 3D :
-voyez-vous un trouble, des mouvements particuliers, des choses auxquelles faire attention ?} Les mêmes vidéos servent à l'analyse
-de situations et aux mises en situation. Les personnes en formation ne cherchent pas à reconnaître les participants : il n'est pas
-nécessaire de garantir l'anonymat, il faut surtout que \textbf{le comportement reste observable}.
+\paragraph{Des données de pose peu précises.} MediaPipe, seul outil de pose de psifx, a été conçu pour le temps réel sur téléphone.
+Les comparatifs indépendants le trouvent systématiquement moins précis que les modèles récents \cite{circus2026mediapipe,
+gait2022comparison}. La description initiale du travail demandait de vérifier si des modèles plus récents (Sapiens, SAM) feraient
+mieux. Mais la précision ne suffit pas : pour une bibliothèque prête à l'emploi, la stabilité dans le temps, le coût de calcul, la
+licence et la cohérence avec l'architecture comptent autant. Il manquait une façon objective et reproductible de choisir.
 
-\paragraph{Le cadre légal.} Dans un projet de recherche, les participants signent un consentement éclairé et leurs données ne
-servent qu'à ce projet. Le besoin apparaît lors de leur partage avec d'autres projets ou des collègues : ce sont des données
-personnelles, soumises au RGPD et à la loi suisse sur la protection des données (LPD). Selon le Préposé fédéral (PFPDT), la LPD ne
-s'applique plus à des données anonymisées dont la réidentification est impossible ou demande des efforts disproportionnés ; des
-données pseudonymisées, elles, restent personnelles \cite{pfpdt_recherche}.
+\paragraph{Des données qu'on ne peut ni montrer ni partager.} Une fois la pose fiable, une autre limite apparaît : psifx livre des
+listes de points par image, en 2D. Il ne reconstruit pas le corps en 3D et ne montre pas le comportement autrement que sur la vidéo
+d'origine. Or ces vidéos sont des données personnelles : un participant a consenti à un projet précis, pas à ce que son visage et son
+corps circulent dans d'autres projets ou en formation. Il manque à psifx un moyen de montrer et de réutiliser le comportement filmé
+\textbf{sans montrer la personne}, et de savoir ce qu'on montre encore d'elle.
 
-\paragraph{Le vocabulaire.} Remplacer une personne par un avatar n'est \textbf{ni une anonymisation}, ni une pseudonymisation.
-Ce n'est pas une anonymisation, car elle ne peut pas être garantie en gardant le comportement : une personne se reconnaît à sa démarche
-et à ses mouvements \cite{hanisch2023gait, pantomime2026}. Ce n'est pas une pseudonymisation, terme juridique qui désigne le
-remplacement des identifiants par un pseudonyme dont quelqu'un garde la clé de correspondance. Ce rapport parle donc de
-\textbf{retirer l'apparence}, ou de remplacement par un avatar 3D, et mesure ce qui reste de l'identité au lieu de la supposer
-retirée.
+Les deux manques sont liés : un avatar ne peut garder le comportement que si la pose qui l'anime est juste. Le travail les traite donc
+dans cet ordre, comme deux parties d'un même fil, de la vidéo à des données de comportement justes puis exploitables.
 
-\section{Cadrage}
+\section{Questions de recherche}
 
-L'objectif général du travail, fixé lors de la réunion de lancement, est d'étendre psifx avec des bibliothèques de
-vision récentes en segmentation, suivi et estimation de pose. Les modèles cités dans la description initiale (SAM
-et Sapiens) datant de plusieurs mois, une phase exploratoire devait d'abord vérifier s'ils restaient pertinents.
-Consignes retenues :
-\begin{itemize}
-    \item ne pas consacrer un temps disproportionné à l'exploration ;
-    \item priorité à l'estimation de pose et à la segmentation/suivi ; approches génératives et VLM non prioritaires ;
-    \item pas de contrainte de temps réel obligatoire, le compromis vitesse/précision reste ouvert ;
-    \item s'appuyer sur Matthew Vowels (UNIL), développeur principal de psifx, pour les choix d'intégration.
-\end{itemize}
+Chaque partie part d'une question principale, déclinée en questions plus précises que les chapitres de résultats et de discussion
+reprennent une à une.
 
-L'état des lieux du code a montré que la partie segmentation (SAM3) était déjà intégrée par un contributeur
-précédent. Le manque principal se situe donc sur l'estimation de pose \enquote{recherche}, au-delà de MediaPipe :
-c'est le cœur de ce rapport.
-
-\section{Problématique et questions}
-
-MediaPipe, seul backend de pose de psifx, est systématiquement dominé en précision dans la littérature. Mais la
-précision ne suffit pas : pour une bibliothèque \enquote{prête à l'emploi} destinée à des chercheurs en sciences
-humaines, la stabilité temporelle, le coût de calcul, la licence et la cohérence architecturale comptent autant.
-
+\paragraph{Première partie : des données justes.}
 \begin{quote}
-\emph{Comment choisir, de façon objective et reproductible, quel(s) backend(s) de pose estimation intégrer à psifx
-pour améliorer la précision d'extraction sans compromettre les contraintes propres au projet (stabilité temporelle,
-coût de calcul praticable, licence compatible, cohérence architecturale) ?}
+\emph{Comment choisir, de façon objective et reproductible, quel(s) modèle(s) de pose intégrer à psifx pour améliorer la précision
+sans compromettre ses autres contraintes (stabilité temporelle, coût de calcul, licence, cohérence de l'architecture) ?}
 \end{quote}
-
+Cette question se découpe en cinq points, le dernier apparu en cours de travail :
 \begin{description}[leftmargin=1.2cm]
     \item[Q1] Quelle est l'ampleur réelle du gain de précision des candidats par rapport à MediaPipe ?
-    \item[Q2] Ce gain s'accompagne-t-il d'une meilleure stabilité temporelle en vidéo, ou les deux dimensions
-    sont-elles indépendantes ?
+    \item[Q2] Ce gain s'accompagne-t-il d'une meilleure stabilité temporelle en vidéo, ou les deux dimensions sont-elles
+    indépendantes ?
     \item[Q3] Quel est le compromis vitesse/mémoire de chaque candidat, sur GPU grand public et sur CPU ?
     \item[Q4] Un candidat domine-t-il sur toutes les dimensions, ou faut-il arbitrer via un front de Pareto ?
+    \item[Q5] Les optimisations d'inférence (fp16, compilation, quantification) rendent-elles les candidats plus praticables, et à
+    quel coût en précision ?
 \end{description}
 
-S'y ajoute une question apparue en cours de travail :
-\begin{description}[leftmargin=1.2cm]
-    \item[Q5] Les optimisations d'inférence (fp16, compilation, quantification) rendent-elles les candidats plus
-    praticables, et à quel coût en précision ?
-\end{description}
-
-
-\paragraph{Seconde direction (depuis novembre 2026).} Les données de pose et de maillage sont désormais assez bonnes pour être
-réutilisées. La question devient :
-
+\paragraph{Seconde partie : des données exploitables.}
 \begin{quote}
 \emph{Peut-on remplacer chaque personne d'une vidéo d'interaction par un avatar 3D qui conserve son comportement observable, et que
 reste-t-il alors de son identité ?}
 \end{quote}
-
+Quatre questions la précisent, du coût de la chaîne à sa robustesse :
 \begin{description}[leftmargin=1.2cm]
     \item[Q6] Les paramètres que SAM~3D Body extrait suffisent-ils à reproduire la vidéo, et à quel coût de calcul ?
-    \item[Q7] Le comportement reste-t-il observable sur la vidéo avec avatars : corps, gestes, tête, bouche ?
+    \item[Q7] Le comportement reste-t-il observable et juste sur la vidéo avec avatars : corps, gestes, démarche, tête, bouche ?
     \item[Q8] Que reste-t-il de l'identité, par l'apparence, la morphologie et le mouvement ?
     \item[Q9] La chaîne tient-elle dans des conditions peu contrôlées : petites images, vues du dessus, foule ?
 \end{description}
 
 \section{Objectifs}
 
+Les objectifs traduisent ces questions en résultats vérifiables. Dans la première partie, il faut d'abord savoir mesurer avant de
+comparer : un protocole explicite (O1) et un banc exécutable par d'autres (O2) évitent de conclure sur une seule métrique ou une seule
+machine. Le banc est ensuite passé sur les candidats (O3), et ses résultats sont résumés en front de Pareto, puisque aucun modèle ne
+gagne forcément partout (O4). Les modèles retenus sont intégrés à psifx avec des tests, chacun sur sa branche pour pouvoir être
+accepté ou refusé séparément (O5), et les optimisations d'inférence sont mesurées sur chacun, puisque le coût de calcul fait partie
+du choix (O6).
+
+Dans la seconde partie, chaque objectif répond à un obstacle de la chaîne vers les avatars. Les paramètres du modèle du corps doivent
+suffire à reconstruire le maillage, sans quoi on ne peut pas remplacer la morphologie en gardant le mouvement (O7). Le maillage coûte
+cher à calculer : il faut en réduire le coût sans perdre les gestes (O8). La vidéo avec avatars doit exister à plusieurs niveaux
+d'apparence, pour pouvoir mesurer chacun (O9). Il faut ensuite vérifier qu'on garde le comportement, d'abord avec des outils, puis
+contre une vérité 3D (O10), et mesurer ce qui reste de l'identité (O11). Enfin, les défauts trouvés sur des vidéos réelles (petits
+mouvements perdus, personnes confondues d'un plan à l'autre) doivent être corrigés (O12). Le tableau~\ref{tab:objectifs} associe à
+chaque objectif son livrable et l'endroit où il est traité.
+
 \begin{table}[H]
 \centering
-\caption{Objectifs et livrables.}
+\caption{Objectifs, livrables et sections où ils sont traités. O1 à O6 : première partie ; O7 à O12 : seconde partie.}
+\label{tab:objectifs}
 \begin{tabularx}{\textwidth}{@{}lYY@{}}
 \toprule
 \# & Objectif & Livrable \\
@@ -305,21 +262,92 @@ O6 & Mesure des optimisations d'inférence par modèle & Branches \code{optim/*}
 O7 & Garder les paramètres du modèle du corps et reconstruire le maillage à partir d'eux & \code{run_tracks.py}, section~\ref{sec:res-params} \\
 O8 & Réduire le coût du maillage sans perdre les gestes & \code{run_keyframes.py}, section~\ref{sec:res-keyframes} \\
 O9 & Vidéo avec avatars, à plusieurs niveaux d'apparence & \code{render_avatars.py}, section~\ref{sec:res-avatars} \\
-O10 & Mesurer ce qui reste du comportement (utilité) & Section~\ref{sec:utility}, en cours \\
+O10 & Mesurer ce qui reste du comportement : relu par un outil, puis contre une vérité 3D & Sections~\ref{sec:utility} et \ref{sec:res-movi} \\
 O11 & Mesurer ce qui reste de l'identité et la fiabilité sur MEVID & \code{research/mevid/}, sections~\ref{sec:res-mevid} et \ref{sec:res-identity} \\
 O12 & Rendre chaque petit mouvement et garder chaque personne d'un plan à l'autre & \code{body_refit.py}, \code{reid_people.py}, sections~\ref{sec:res-fixes} à \ref{sec:res-reid} \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
+\section{Contributions}
+
+Ce travail apporte à psifx et à son domaine les contributions suivantes, chacune mesurée :
+\begin{itemize}
+    \item \textbf{un banc de mesure de la pose} reproductible (précision, stabilité, vitesse, licence), et 200 images d'un talk-show
+    annotées à la main, qui montrent qu'un classement sur COCO ne prédit pas le classement en vidéo réelle ;
+    \item \textbf{quatre nouveaux outils de pose dans psifx} (RTMPose, RTMO, ViTPose, DETRPose), testés, avec la mesure de leurs
+    optimisations d'inférence ;
+    \item \textbf{des corrections de psifx} trouvées par un test de bout en bout : suivi SAM3 à travers les changements de plan,
+    diarisation et MediaPipe modernisés, son gardé dans les visualisations ;
+    \item \textbf{une chaîne de la vidéo aux avatars 3D}, qui garde une personne par avatar, rend les petits mouvements, les mains et le
+    visage, et sépare la morphologie du mouvement ;
+    \item \textbf{une évaluation de ce que l'avatar garde} : relu par un outil de pose, puis mesuré contre la capture de mouvement de
+    MoVi (erreur 3D, démarche, ordre des pieds, vitesse des gestes) ;
+    \item \textbf{une mesure de ce qui reste de l'identité} sur des vidéos de surveillance (MEVID), par l'apparence, la morphologie et le
+    mouvement.
+\end{itemize}
+
+\section{Cas d'utilisation}
+\label{sec:usecase}
+
+La seconde partie a besoin d'un usage précis pour savoir ce que l'avatar doit garder et ce qu'il peut perdre. Lors de la réunion du
+10 novembre 2026, le professeur responsable a proposé le cas suivant. Un psychologue filme des participants, par exemple des personnes
+avec des troubles de l'attention. La version où chaque personne est remplacée par un avatar sert à \textbf{former de futurs
+psychologues} : \enquote{observez le comportement de ce modèle 3D : voyez-vous un trouble, des mouvements particuliers, des choses
+auxquelles faire attention ?} Les mêmes vidéos servent à l'analyse de situations et aux mises en situation.
+
+Ce cas fixe deux exigences. Les personnes en formation ne cherchent pas à reconnaître les participants : il n'est pas nécessaire de
+garantir l'anonymat. En revanche, \textbf{le comportement doit rester observable}, jusqu'aux petits mouvements, car c'est lui qu'on
+apprend à lire. C'est pourquoi la fidélité du mouvement passe avant le reste dans la seconde partie.
+
+\section{Questions éthiques et cadre légal}
+\label{sec:ethics}
+
+Montrer des personnes filmées, même sous forme d'avatar, pose des questions de droit et de vocabulaire, qu'il faut régler avant de
+présenter la chaîne.
+
+\paragraph{Le cadre légal.} Dans un projet de recherche, les participants signent un consentement éclairé et leurs données ne servent
+qu'à ce projet. Le besoin apparaît lors de leur partage avec d'autres projets ou des collègues : ce sont des données personnelles,
+soumises au RGPD et à la loi suisse sur la protection des données (LPD). Selon le Préposé fédéral (PFPDT), la LPD ne s'applique plus à
+des données anonymisées dont la réidentification est impossible ou demande des efforts disproportionnés ; des données pseudonymisées,
+elles, restent personnelles \cite{pfpdt_recherche}.
+
+\paragraph{Le vocabulaire.} Remplacer une personne par un avatar n'est \textbf{ni une anonymisation}, ni une pseudonymisation. Ce n'est
+pas une anonymisation, car elle ne peut pas être garantie en gardant le comportement : une personne se reconnaît à sa démarche et à ses
+mouvements \cite{hanisch2023gait, pantomime2026}. Ce n'est pas une pseudonymisation, terme juridique qui désigne le remplacement des
+identifiants par un pseudonyme dont quelqu'un garde la clé de correspondance. Ce rapport parle donc de \textbf{retirer l'apparence}, ou
+de remplacement par un avatar 3D, et mesure ce qui reste de l'identité au lieu de la supposer retirée.
+
+\paragraph{Les données de ce travail.} Les mesures utilisent des jeux de données publics de recherche (COCO, OCHuman, AMI, AVA, MEVID,
+CASIA-B, MoVi), chacun selon sa licence, et des vidéos publiques (talk-show, danses) pour les démonstrations. Aucune donnée de participants
+réels d'une étude en psychologie n'a été utilisée.
+
+\section{Démarche et évolution du sujet}
+
+Le sujet a évolué en cours de route ; cette section dit comment, pour que l'ordre des chapitres se comprenne. L'objectif fixé lors de
+la réunion de lancement était d'étendre psifx avec des bibliothèques de vision récentes en segmentation, suivi et estimation de pose.
+Les modèles cités dans la description initiale (SAM et Sapiens) datant de plusieurs mois, une phase exploratoire devait d'abord
+vérifier s'ils restaient pertinents. Quatre consignes ont été retenues :
+\begin{itemize}
+    \item ne pas consacrer un temps disproportionné à l'exploration ;
+    \item priorité à l'estimation de pose et à la segmentation/suivi ; approches génératives et VLM non prioritaires ;
+    \item pas de contrainte de temps réel obligatoire, le compromis vitesse/précision reste ouvert ;
+    \item s'appuyer sur Matthew Vowels (UNIL), développeur principal de psifx, pour les choix d'intégration.
+\end{itemize}
+
+L'état des lieux du code a montré que la segmentation (SAM3) était déjà intégrée par un contributeur précédent : le manque principal
+était l'estimation de pose, d'où la première partie. Une fois les données de pose fiables et un maillage 3D ajouté, la question de leur
+usage s'est posée, et la seconde partie a commencé en novembre 2026 avec le cas d'utilisation ci-dessus. Les deux parties partagent la
+chaîne de psifx : la seconde réutilise le suivi, la pose et la diarisation améliorés par la première.
+
 \section{Structure du rapport}
 
-Le chapitre~\ref{chap:sota} présente l'état de l'art, des modèles de pose aux solutions académiques et commerciales qui retirent
-l'apparence, et se termine par un tableau récapitulatif et le positionnement du travail. Le chapitre~\ref{chap:methodo} décrit
-l'approche : le banc de mesure de la première phase, puis la chaîne qui va de la vidéo aux avatars et les protocoles de mesure. Le
-chapitre~\ref{chap:impl} décrit l'implémentation dans psifx et les scripts de recherche. Le chapitre~\ref{chap:resultats} rassemble
-les expériences et leurs résultats, discutés au chapitre~\ref{chap:discussion}. Le chapitre~\ref{chap:gestion} décrit la gestion du
-projet : organisation, décisions et pistes abandonnées. Le chapitre~\ref{chap:futur} liste les travaux futurs, avant la conclusion.
+Chaque chapitre suit l'ordre des deux parties. Le chapitre~\ref{chap:sota} présente l'état de l'art, des façons de mesurer la
+précision aux modèles de pose, puis du maillage 3D aux solutions qui retirent l'apparence, et finit par le positionnement du travail.
+Le chapitre~\ref{chap:methodo} décrit l'approche : le banc de mesure de la première partie, puis la chaîne qui va de la vidéo aux
+avatars et ses protocoles de mesure. Le chapitre~\ref{chap:impl} décrit l'implémentation dans psifx et les scripts de recherche. Le
+chapitre~\ref{chap:resultats} rassemble les expériences et leurs résultats, discutés au chapitre~\ref{chap:discussion}. Le
+chapitre~\ref{chap:gestion} décrit la gestion du projet, le chapitre~\ref{chap:futur} les travaux futurs, avant la conclusion.
 L'annexe donne de quoi reproduire les mesures.
 
 % =============================================================================
@@ -327,11 +355,23 @@ L'annexe donne de quoi reproduire les mesures.
 \label{chap:sota}
 % =============================================================================
 
+Ce chapitre rassemble ce qu'il faut savoir avant de choisir et de construire, dans l'ordre des deux parties du travail. Pour la
+première, il présente d'abord comment la littérature mesure la précision, puisque toute comparaison en dépend
+(section~\ref{sec:sota-metriques}), puis ce qu'elle dit déjà de MediaPipe et des besoins des chercheurs en comportement
+(section~\ref{sec:sota-consensus}). Viennent ensuite les modèles candidats : pose 2D, segmentation et suivi, optimisation de
+l'inférence, et leurs licences, qui décident de ce que psifx peut intégrer (sections~\ref{sec:sota-pose}
+à~\ref{sec:veille}). Pour la seconde partie, il présente les modèles de maillage 3D qui rendent un avatar possible, les travaux
+académiques et commerciaux qui retirent déjà l'apparence, et la réidentification, qui dit ce qu'un attaquant peut encore retrouver
+(sections~\ref{sec:sota-mesh} à~\ref{sec:sota-reid}). Il se termine par un tableau qui situe ce travail par rapport à ces approches
+(section~\ref{sec:sota-position}).
+
 \section{Mesurer la précision : métriques et fils méthodologiques}
 \label{sec:sota-metriques}
 
-Une revue de huit papiers couvrant près de trente ans (de l'imagerie médicale à la pose 6D récente) a été menée
-sous un angle précis : \emph{comment chacun mesure la précision, et comment il l'améliore}.
+Avant de comparer des modèles, il faut savoir ce que \enquote{plus précis} veut dire : une métrique mal choisie ou un seuil non
+documenté peut inverser un classement. Cette section cherche donc quelles métriques utiliser, et quels pièges éviter. Une revue de
+huit papiers couvrant près de trente ans (de l'imagerie médicale à la pose 6D récente) a été menée sous cet angle :
+\emph{comment chacun mesure la précision, et comment il l'améliore}. Elle fait ressortir cinq idées :
 
 \begin{itemize}
     \item \textbf{A priori de forme.} Les modèles statistiques de forme \cite{neumann1998ssm,kelemen1999elastic}
@@ -376,8 +416,11 @@ n°/m\,cm & \% de prédictions dans une tolérance angle + distance & \cite{li20
 \end{table}
 
 \section{Consensus et littérature proche du cas d'usage de psifx}
+\label{sec:sota-consensus}
 
-Une revue de 2026 \cite{shrestha2026survey} dégage deux choix de conception communs aux meilleures méthodes de pose
+Cette section cherche si la littérature confirme déjà le manque de précision de MediaPipe, et ce que les chercheurs en comportement
+font des poses une fois extraites : la réponse dit à la fois s'il vaut la peine de remplacer MediaPipe et quelles qualités compteront
+pour eux, au-delà de la précision. Une revue de 2026 \cite{shrestha2026survey} dégage deux choix de conception communs aux meilleures méthodes de pose
 2D/3D : une sortie structurée modélisant l'incertitude spatiale, et des architectures multi-échelles haute
 résolution. Deux comparatifs indépendants testent explicitement MediaPipe : sur des mouvements de cirque, ViTPose
 bat nettement YOLOv8 et MediaPipe (MPJPE 0,192\,m, PCK 68,1\,\%) \cite{circus2026mediapipe} ; sur la cinématique de
@@ -401,6 +444,9 @@ restent hors du périmètre de cette première passe.
 \section{Estimation de pose humaine 2D : candidats}
 \label{sec:sota-pose}
 
+Puisque MediaPipe est dominé, il faut savoir quels modèles le remplaceraient. Cette section liste les candidats retenus pour le banc
+de mesure, avec pour chacun ce qui compte pour psifx : sa façon de traiter plusieurs personnes (avec ou sans détecteur séparé), sa
+précision publiée, sa vitesse et sa licence. Les sept familles examinées sont les suivantes :
 \begin{itemize}
     \item \textbf{MediaPipe Pose / Holistic} \cite{lugaresi2019mediapipe,forasoft2026posestack} : backend actuel de psifx, conçu pour le
     temps réel sur mobile ; 33 points pour le corps, plus visage et mains.
@@ -428,7 +474,8 @@ restent hors du périmètre de cette première passe.
 
 \section{Segmentation et suivi vidéo}
 
-SAM3, déjà intégré, reste un socle pertinent. SAM~3.1 \cite{meta_sam31,learnopencv_sam31} introduit
+La pose d'une personne n'a de sens que si on sait à qui elle appartient d'une image à l'autre : c'est le rôle du suivi. Cette section
+vérifie si SAM3, déjà intégré à psifx, reste le bon choix face aux nouveautés. SAM3 reste un socle pertinent. SAM~3.1 \cite{meta_sam31,learnopencv_sam31} introduit
 \emph{Object Multiplex} (mémoire partagée entre objets suivis, environ 7$\times$ plus rapide à 128 objets), mais
 n'était pas encore supporté par \code{transformers} au moment de l'étude. Sur les benchmarks récents et plus
 difficiles (MOSEv2 \cite{mosev2}), les meilleures soumissions accompagnent SAM3 d'un re-prompting ou d'un suivi
@@ -443,7 +490,9 @@ volontairement écartées.
 \section{Optimisation d'inférence}
 \label{sec:sota-optim}
 
-Par coût d'implémentation croissant :
+Les modèles les plus précis sont aussi les plus lents, alors que psifx doit traiter des heures de vidéo. Cette section cherche quelles
+techniques accélèrent un modèle déjà entraîné, et à quel coût en précision, pour savoir lesquelles tester. Elles sont classées par coût
+d'implémentation croissant :
 \begin{itemize}
     \item \textbf{\code{torch.compile} et attention optimisée} : compilation en noyaux fusionnés, sans
     ré-entraînement \cite{hf_torch_compile,casson_compile_vit,pytorch_flexattention}. Toute nouvelle forme d'entrée
@@ -460,6 +509,11 @@ Par coût d'implémentation croissant :
 \end{itemize}
 
 \section{Synthèse : licences et intégrabilité}
+
+psifx est distribué sous licence Apache 2.0 : un modèle dont la licence l'interdit ne peut pas y entrer, quelle que soit sa précision.
+Le tableau~\ref{tab:licences} reprend donc chaque candidat des sections précédentes avec sa licence, et dit comment il peut être
+intégré : directement, dans un environnement Python séparé, ou pas du tout sans validation juridique. Il sert de filtre avant le banc :
+seuls les modèles des quatre premières lignes ont été intégrés.
 
 \begin{table}[H]
 \centering
@@ -482,6 +536,10 @@ MobileSAM, EfficientSAM & Apache 2.0 & Directe, en réserve (pas de besoin actue
 
 \section{Veille : solutions apparues depuis le début du travail}
 \label{sec:veille}
+
+Le domaine change vite : plusieurs outils utiles sont sortis pendant le travail. Cette veille, tenue tout au long du projet, cherche
+ceux qui pourraient remplacer ou compléter une brique de psifx. Le tableau~\ref{tab:veille} donne pour chacun ce qui a été constaté
+et la décision prise ; les solutions adoptées renvoient à la section où elles sont mesurées.
 
 \begin{table}[H]
 \centering
@@ -521,9 +579,11 @@ des vidéos à plusieurs plans, hors périmètre sans point de vue libre. & Sect
 \section{Maillage 3D du corps humain}
 \label{sec:sota-mesh}
 
-Un maillage 3D décrit la surface du corps, pas seulement ses articulations. Les modèles récents l'estiment à partir d'une seule image
+La seconde partie a besoin d'un corps en 3D pour animer un avatar : des points 2D ne disent ni la profondeur ni la forme du corps.
+Cette section cherche quels modèles estiment ce corps à partir d'une vidéo, et surtout s'ils séparent la morphologie, qui identifie,
+du mouvement, qu'on veut garder. Un maillage 3D décrit la surface du corps, pas seulement ses articulations. Les modèles récents l'estiment à partir d'une seule image
 et l'expriment avec un \textbf{modèle paramétrique} : quelques dizaines de paramètres d'identité (la morphologie), quelques centaines
-de pose (les angles des articulations, mains comprises) et, pour certains, d'expression du visage.
+de pose (les angles des articulations, mains comprises) et, pour certains, d'expression du visage. Quatre travaux sont pertinents ici :
 
 \begin{itemize}
     \item \textbf{SAM~3D Body} \cite{sam3dbody2026} estime le corps, les mains et le visage d'une personne à partir d'une image et
@@ -540,6 +600,9 @@ de pose (les angles des articulations, mains comprises) et, pour certains, d'exp
 
 \section{Retirer l'apparence : travaux académiques}
 \label{sec:sota-appearance}
+
+Avant de construire des avatars, il faut savoir comment la recherche retire déjà l'apparence d'une vidéo, ce que chaque méthode garde
+du comportement et ce qu'elle laisse de l'identité. Les travaux trouvés se rangent en cinq familles :
 
 \begin{itemize}
     \item \textbf{Générer un autre corps dans l'image.} DeepPrivacy2 \cite{hukkelas2023deepprivacy2} remplace tout le corps par un
@@ -560,8 +623,9 @@ de pose (les angles des articulations, mains comprises) et, pour certains, d'exp
 \section{Retirer l'apparence : solutions commerciales}
 \label{sec:sota-commercial}
 
+Un chercheur pourrait aussi acheter une solution existante ; cette section vérifie si l'une d'elles répond déjà au besoin.
 Les solutions commerciales visent la conformité (RGPD, demandes d'accès aux données) et le partage de vidéos de surveillance ou de
-conduite autonome. Leurs fonctions sont décrites par les éditeurs eux-mêmes, sans évaluation indépendante trouvée.
+conduite autonome. Leurs fonctions sont décrites par les éditeurs eux-mêmes, sans évaluation indépendante trouvée. Deux offres représentent le marché :
 \begin{itemize}
     \item \textbf{brighter AI} \cite{brighterai} : floutage précis des visages et des plaques, floutage du \textbf{corps entier}
     (vêtements, coiffure, tatouages), et \enquote{Deep Natural Anonymization}, qui remplace les visages par des visages synthétiques
@@ -575,7 +639,8 @@ chercheur pourrait mesurer ou réutiliser, et aucune ne dit ce qui reste de l'id
 \section{Réidentification de personnes et démarche}
 \label{sec:sota-reid}
 
-La réidentification vidéo cherche une personne d'une caméra à l'autre. MEVID \cite{davila2023mevid} est un jeu de données récent
+Pour mesurer ce qui reste de l'identité sur un avatar, il faut un attaquant : un modèle qui cherche à retrouver une personne. Cette
+section cherche quels jeux de données et quels modèles jouent ce rôle, pour l'apparence comme pour le mouvement. La réidentification vidéo cherche une personne d'une caméra à l'autre. MEVID \cite{davila2023mevid} est un jeu de données récent
 de vidéos de surveillance d'un campus (33 caméras), où chaque personne porte plusieurs tenues : il permet de séparer ce qui vient des
 vêtements de ce qui vient du corps. Le meilleur modèle publié sur MEVID est CAL \cite{gu2022cal}, entraîné à ignorer les vêtements :
 52,5\,\% de Rank-1. La reconnaissance de la démarche peut aussi travailler sur des squelettes plutôt que sur des images (GaitGraph2
@@ -584,6 +649,12 @@ du corps, donc plus d'identité que les squelettes.
 
 \section{Synthèse et positionnement}
 \label{sec:sota-position}
+
+Cette synthèse répond à la question qui justifie la seconde partie : une approche existante fait-elle déjà ce dont le cas
+d'utilisation a besoin ? Le tableau~\ref{tab:sota-recap} compare les approches des sections précédentes sur six critères : ce
+qu'elles retirent (visage, corps), si elles livrent un mouvement 3D mesurable, si elles mesurent l'utilité et ce que le mouvement
+laisse de l'identité, et si on peut les utiliser librement. Une ligne se lit ainsi : DeepPrivacy2 retire le visage et génère un autre
+corps, mesure l'utilité, mais ne livre pas de mouvement 3D et ne mesure pas l'identité portée par le mouvement.
 
 \begin{table}[H]
 \centering
@@ -626,10 +697,12 @@ contrôle de qualité (chapitre~\ref{chap:methodo}).
 \label{chap:methodo}
 % =============================================================================
 
-Le travail s'est déroulé en deux phases. La première a choisi et intégré de meilleurs modèles de pose : un banc de recherche
-indépendant de psifx, l'intégration des candidats retenus avec des tests, puis la mesure des optimisations d'inférence. La seconde
-reproduit les vidéos avec des avatars 3D et mesure ce qui reste du comportement et de l'identité : sa chaîne, ses études
-préliminaires et ses protocoles occupent la fin de ce chapitre.
+Ce chapitre décrit comment les questions de l'introduction sont mesurées, avant toute implémentation ou tout résultat. Il suit les
+deux parties du travail. Pour la première, il présente l'environnement commun, le banc de recherche qui compare les modèles de pose
+(données, métriques, synthèse) et le protocole qui mesure les optimisations d'inférence. Pour la seconde, il présente la chaîne qui va
+de la vidéo aux avatars, puis la façon de juger ces avatars : ce qu'ils gardent du comportement (utilité, références, vérité 3D de
+MoVi) et ce qu'ils laissent de l'identité (MEVID). Trois études préliminaires, placées entre les deux, expliquent les choix de la
+chaîne : l'état des maillages bruts, les caméras retrouvées par le décor et le calcul d'une partie seulement des images.
 
 \section{Environnement}
 
@@ -643,8 +716,13 @@ sous-processus : Sapiens2 (Python 3.12) et DETRPose (\code{numpy==1.23.5}, PyTor
 \section{Banc de recherche}
 \label{sec:methodo-banc}
 
+Pour répondre à Q1 à Q4, il faut comparer les candidats dans les mêmes conditions, indépendamment de psifx, avec des mesures que
+d'autres peuvent rejouer. Le banc de recherche (\code{research/benchmark/}) fait ce travail : il fixe les données, ramène chaque
+sortie au même format et calcule les mêmes métriques pour tous.
+
 \subsection{Données}
 
+Deux jeux de données suffisent, l'un pour la précision, l'autre pour la vidéo :
 \begin{itemize}
     \item \textbf{COCO val2017, sous-ensemble de 50 images} \cite{lin2014coco}, tirées avec une graine fixe parmi
     les images comportant \emph{exactement une} personne annotée avec au moins cinq points-clés visibles
@@ -686,6 +764,8 @@ dimensions, chacune normalisée min-max.
 \section{Protocole d'optimisation}
 \label{sec:methodo-optim}
 
+Q5 demande si une optimisation rend un modèle plus praticable sans le rendre moins précis. Les deux doivent donc être mesurés sur la
+même configuration, dans la commande psifx réelle, et le temps doit être décomposé pour savoir où agir. Le protocole a quatre volets :
 \begin{itemize}
     \item \textbf{Vitesse en régime établi} (\code{time_psifx_pose.py}) : l'outil est chargé une fois, deux passes
     d'échauffement sur les 50 images, puis trois passes chronométrées avec synchronisation CUDA.
@@ -706,7 +786,7 @@ dimensions, chacune normalisée min-max.
 \section{Chaîne de la vidéo aux avatars}
 \label{sec:pipeline}
 
-La seconde phase réutilise ce que psifx extrait déjà (suivi SAM3, audio, transcription) et y ajoute le maillage 3D et le rendu
+La seconde partie réutilise ce que psifx extrait déjà (suivi SAM3, audio, transcription) et y ajoute le maillage 3D et le rendu
 (figure~\ref{fig:pipeline}). Deux règles la guident :
 \begin{itemize}
     \item \textbf{garder les paramètres, pas les sommets} : 42~Mo au lieu de 1,3~Go pour le talk-show, et ce sont les paramètres
@@ -834,8 +914,10 @@ encadrants.
 \section{Évaluer les avatars}
 \label{sec:avatar-eval}
 
-Les vidéos de ce travail n'ont pas de vérité terrain 3D : personne n'y portait de capteurs de mouvement. Un avatar n'est donc jamais
-comparé à la \enquote{vraie} 3D, mais à trois sortes de références, de la plus sûre à la plus faible :
+Pour le cas d'utilisation, un avatar doit être juste, pas seulement plausible : un geste raté ou un pied mal placé change ce qu'un
+psychologue observe. Cette section dit à quoi chaque avatar est comparé et quelles règles empêchent une mesure de se tromper
+elle-même. Les vidéos de démonstration (talk-show, danses, film) n'ont pas de vérité terrain 3D : personne n'y portait de capteurs de
+mouvement. Sur ces vidéos, un avatar est comparé à trois sortes de références, de la plus sûre à la plus faible :
 \begin{enumerate}
     \item \textbf{des annotations faites à la main} : les 17 points COCO de 200 images du talk-show (section~\ref{sec:annotation}),
     les sous-titres du talk-show, les micros séparés de la vidéo d'exemple et AVA-ActiveSpeaker pour les locuteurs, 297 personnes
@@ -889,22 +971,60 @@ Même personne d'un plan à l'autre & Part des personnes bien attribuées & 276 
 Qui parle & Part des mots ou du temps au bon locuteur & Sous-titres, micros, AVA-ActiveSpeaker & Trois vidéos & tab.~\ref{tab:speakers} \\
 Lisible par un outil & ViTPose relu sur la vidéo rendue, OKS & 200 images annotées & Faite avant les recalages &
 tab.~\ref{tab:res-utility} \\
+Mouvement 3D, démarche & PA-MPJPE, profondeur, ordre des pieds, cadence, longueur de pas, amplitudes & Capture de mouvement (MoVi)
+& Personnes seules, filmées en studio & tab.~\ref{tab:movi}, \ref{tab:movi-gait} \\
 Identité retirée & Rank-1, mAP d'attaquants d'apparence, de morphologie, de démarche & MEVID & Attaquants sans entraînement sur les
 avatars & sec.~\ref{sec:res-identity} \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\paragraph{Ce que ces mesures ne couvrent pas.} Aucune ne donne l'erreur 3D absolue d'une articulation, ni la profondeur, ni quel pied
-est devant l'autre : il faut pour cela une base avec capture de mouvement. Aucune ne dit non plus si une analyse faite sur les seuls
-avatars, par exemple de la démarche, donne le même résultat que sur la personne réelle, ni si un psychologue y voit les mêmes
-comportements. Ces manques sont repris dans les limites (section~\ref{sec:limits-avatars}).
+\paragraph{Ce que ces mesures ne couvrent pas.} Aucune de ces références ne donne l'erreur 3D d'une articulation, ni la profondeur, ni
+quel pied est devant l'autre, et aucune ne dit si une analyse faite sur les avatars, par exemple de la démarche, donne le même
+résultat que sur la personne réelle. C'est pourquoi une quatrième référence a été ajoutée : une capture de mouvement
+(section~\ref{sec:movi-method}). Reste hors de portée la question de savoir si un psychologue voit les mêmes comportements sur
+l'avatar, qui demanderait une étude de perception (section~\ref{sec:limits-avatars}).
+
+\subsection{Une vérité 3D : la capture de mouvement de MoVi}
+\label{sec:movi-method}
+
+Le professeur responsable a demandé que les avatars restent analysables en aval, par exemple pour la démarche. Il faut pour cela
+connaître le vrai mouvement en 3D. MoVi \cite{ghorbani2021movi} filme des personnes qui portent en même temps des marqueurs de capture
+optique : 90 acteurs, 21 actions de la vie courante et du sport. Sa passe F combine la capture (120~Hz) et deux caméras fixes
+calibrées, l'une de face (PG1), l'autre de profil (PG2), en 800$\times$600 à 30~images/s. La calibration projette la capture dans le
+repère de chaque caméra : l'avatar et la vérité sont alors comparables articulation par articulation.
+
+\paragraph{Données retenues.} Cinq sujets et huit actions qui couvrent la démarche et les gestes rapides : marche, jogging, course sur
+place, jumping jacks, coup de pied, applaudissements, salut de la main, lancer et rattraper. Pour chaque sujet et chaque caméra, les
+huit actions sont mises bout à bout dans une vidéo, séparées par quelques images noires, et passent dans \textbf{la même chaîne} que
+les autres vidéos : suivi SAM3, personnes, SAM~3D Body sur chaque image, lissage robuste, recalage du corps puis des mains. Seule la
+lecture du visage est sautée, puisqu'elle ne change que l'expression.
+
+\paragraph{Correspondance.} La capture donne 20 centres articulaires. Douze ont un équivalent direct dans le squelette de MHR : hanches,
+genoux, chevilles, épaules, coudes et poignets, à gauche et à droite.
+
+\paragraph{Mesures.} Elles vont de la position à l'analyse qu'un chercheur ferait :
+\begin{itemize}
+    \item \textbf{erreur 3D} : MPJPE, distance moyenne par articulation après alignement des hanches, et PA-MPJPE, la même après le
+    meilleur alignement en rotation, translation et échelle (Procrustes), qui isole la forme du mouvement ; s'y ajoute l'erreur de
+    profondeur du centre des hanches ;
+    \item \textbf{ordre des pieds} : part des images où le bon pied est devant, le long de la direction de marche donnée par la capture,
+    sur les quatre actions où les pieds avancent l'un devant l'autre ;
+    \item \textbf{démarche}, sur la marche et le jogging : un pas est compté quand l'écart des chevilles change de signe au-delà de
+    5~cm ; la cadence, la longueur de pas et l'amplitude du genou et de la hanche (p95 $-$ p5) sont calculées de la même façon sur
+    l'avatar et sur la capture ;
+    \item \textbf{gestes} : amplitude et vitesse de pointe des poignets et des chevilles, avatar divisé par vérité, et retard en images.
+\end{itemize}
+
+\paragraph{Protocole.} Le sujet 1 sert à régler la chaîne ; les sujets 2 à 5 ne servent qu'au test, une fois les réglages figés. Un
+réglage qui n'améliore que le sujet 1 serait ainsi démasqué.
 
 \section{Étude préliminaire : ce que les maillages doivent corriger}
 \label{sec:mesh-state}
 
-SAM~3D Body a tourné sur tout l'extrait, une image sur 2, à 0,69~s par image. Le maillage est une bonne source de pose 2D (OKS
-0,849, section~\ref{sec:full-run}), mais il n'est pas encore une donnée de scène (tableau~\ref{tab:mesh-state}) :
+Avant de construire la chaîne, il fallait savoir si les maillages bruts de SAM~3D Body pouvaient déjà servir d'avatars, et sinon ce
+qui leur manquait. SAM~3D Body a tourné sur tout l'extrait, une image sur 2, à 0,69~s par image. Le maillage est une bonne source de pose 2D (OKS
+0,849, section~\ref{sec:full-run}), mais il n'est pas encore une donnée de scène (tableau~\ref{tab:mesh-state}). Quatre défauts sont apparus :
 \begin{itemize}
     \item \textbf{Profondeur fausse.} Des personnes assises sont placées à 10~m, car la focale supposée est la même pour tous les
     plans.
@@ -945,9 +1065,10 @@ de Kalman, mais il ne publie aucune mesure chiffrée, et sa complétion des occl
 \section{Retrouver les caméras par les points clés du décor}
 \label{sec:decor}
 
-Dans un talk-show très monté, les personnes bougent peu d'un plan à l'autre, mais le décor change. Des points clés sur le décor seul
+Pour placer un avatar dans un décor sans personne, il faut savoir quelle caméra filme chaque plan et à quoi ressemble son fond. Cette
+étude cherche si le décor seul suffit à le retrouver. Dans un talk-show très monté, les personnes bougent peu d'un plan à l'autre, mais le décor change. Des points clés sur le décor seul
 (SIFT d'OpenCV, personnes masquées, homographie RANSAC entre plans) permettent donc de reconnaître la caméra de chaque plan
-(script \code{research/scene3d/decor_cameras.py}). Sur l'extrait :
+(script \code{research/scene3d/decor_cameras.py}). Sur l'extrait, quatre constats en ressortent :
 \begin{itemize}
     \item les 86 plans d'au moins 1~s forment 19 groupes, dont les 9 plus longs couvrent 93\,\% de la durée ;
     \item le plan large revient 22 fois et un gros plan 24 fois : leurs paramètres n'ont à être estimés qu'une fois ;
@@ -964,7 +1085,7 @@ Dans un talk-show très monté, les personnes bougent peu d'un plan à l'autre, 
 \label{fig:decor}
 \end{figure}
 
-\paragraph{Limites vues, et pistes.}
+\paragraph{Limites vues, et pistes.} La méthode a montré quatre limites, dont une déjà corrigée :
 \begin{itemize}
     \item \textbf{Faux liens par les logos.} Un premier essai reliait tous les plans en un seul groupe : le dessin des correspondances
     a montré que le grand logo d'introduction se reliait au petit logo du coin. Corrigé depuis : les pixels immobiles dans la plupart
@@ -1023,6 +1144,9 @@ la section~\ref{sec:res-keyframes}.
 \section{Mesurer ce qui reste de l'identité sur MEVID}
 \label{sec:privacy}
 
+Q8 demande ce qui reste de l'identité sur un avatar. On ne peut pas le supposer : il faut essayer de retrouver les personnes et
+mesurer à quel point on y arrive. Cette section décrit cette mesure.
+
 \paragraph{Principe.} Jouer l'attaquant : un modèle de réidentification reçoit une vidéo modifiée et classe une galerie de personnes
 connues. Le Rank-1 est la part des cas où la bonne personne arrive en tête.
 
@@ -1056,7 +1180,7 @@ Adaptatif, si le temps le permet & Modèle réentraîné sur des avatars & Le pi
 \paragraph{Déroulement.} Retrouver d'abord les 52,5\,\% de CAL avec ses poids publiés, pour vérifier l'évaluation. Rendre ensuite une fenêtre
 de 32 images par piste : environ 1,9~h pour les requêtes et 8,7~h pour la galerie (39~h pour toutes les images des seules requêtes).
 
-\paragraph{Précautions de lecture.}
+\paragraph{Précautions de lecture.} Un score de réidentification se lit mal sans contexte ; cinq précautions s'appliquent :
 \begin{itemize}
     \item \textbf{Un avatar raté donne aussi le hasard.} La confidentialité ne se lit qu'avec un contrôle de qualité sur les mêmes images.
     Sur la première image des 1\,754 pistes, la hauteur médiane est de 159~px, avec 43\,\% sous 128~px et 32\,\% sous 96~px. Les
@@ -1073,8 +1197,17 @@ de 32 images par piste : environ 1,9~h pour les requêtes et 8,7~h pour la galer
 \label{chap:impl}
 % =============================================================================
 
+Le chapitre précédent a dit quoi mesurer ; celui-ci dit ce qui a été construit pour le faire, et comment le code reste vérifiable. Il
+décrit d'abord l'intégration des modèles de pose dans psifx, ses tests et la mesure par la vraie commande psifx (première partie). Il
+rapporte ensuite ce que le regroupement de tout le travail sur \code{dev} a révélé, les essais de parallélisation et les défauts
+d'installation corrigés. Il finit par les scripts de recherche de la seconde partie, de la chaîne avatar aux mesures sur MEVID et
+MoVi.
+
 \section{Intégration dans psifx}
 \label{sec:methodo-integration}
+
+Un nouveau modèle n'est utile aux chercheurs que s'il s'utilise comme l'ancien, dans les mêmes commandes et avec les mêmes fichiers de
+sortie. Cette section décrit comment chaque modèle entre dans psifx sans rien casser, et comment les branches isolent son effet.
 
 \subsection{Remplacement direct de MediaPipe}
 
@@ -1105,6 +1238,8 @@ tant que les résultats ne sont pas validés.
 \section{Tests}
 \label{sec:methodo-tests}
 
+Les tests doivent garantir deux choses : que le code fait ce qu'il dit, et qu'un changement futur ne fera pas baisser la précision
+sans que personne ne le voie. Deux niveaux de tests répondent à ces deux besoins :
 \begin{itemize}
     \item \textbf{Tests unitaires} : métriques (OKS, PCK, jerk, appariement), aides d'évaluation, outil de pose de
     base, formatage MediaPipe, base COCO-17, chaque modèle (avec des faux modèles, sans téléchargement) et les
@@ -1116,7 +1251,8 @@ tant que les résultats ne sont pas validés.
 
 \section{Mesure via la commande psifx}
 
-Le banc de recherche appelle chaque modèle directement sur des images. Pour mesurer les intégrations, les images COCO
+Un modèle peut être précis dans le banc et perdre en route dans psifx, à cause du format vidéo, du recadrage ou de la sélection de la
+personne. Cette mesure vérifie que l'intégration garde la précision du banc. Le banc de recherche appelle chaque modèle directement sur des images. Pour mesurer les intégrations, les images COCO
 sont placées au centre d'un cadre 640$\times$640 à bandes noires (proportions conservées), assemblées en une vidéo
 quasi sans perte (H.264, CRF 10), puis traitées par la commande psifx réelle. L'archive produite est notée avec les
 mêmes OKS et PCK, après transformation inverse des coordonnées.
@@ -1215,7 +1351,8 @@ La nouvelle transcription (whisperx~3.8.7rc1) découpe les segments autrement. L
 \section{Paralléliser les étapes longues}
 \label{sec:parallel}
 
-Sur le talk-show V3, le suivi SAM3 prend 6\,010~s sur environ 8\,000. Trois pistes ont été mesurées (note
+Le test de bout en bout a montré que certaines étapes de psifx durent plus que la vidéo elle-même. Cette section cherche si les
+répartir sur plusieurs processus suffit à les accélérer. Sur le talk-show V3, le suivi SAM3 prend 6\,010~s sur environ 8\,000. Trois pistes ont été mesurées (note
 \code{research/11_parallelisation.md}) :
 \begin{itemize}
     \item \textbf{Chunks de SAM3 : non parallélisables ici.} Un chunk remplit déjà les 8~Go, et les identités d'un chunk
@@ -1245,7 +1382,9 @@ La reconstruction du conteneur et le suivi pas à pas du README d'exemple ont r�
 \section{Scripts de la chaîne avatar}
 \label{sec:impl-avatar}
 
-La seconde phase est à l'état de scripts de recherche (tableau~\ref{tab:avatar-scripts}). Chaque étape a été développée sur sa branche,
+La seconde partie est à l'état de scripts de recherche : ils doivent encore prouver leur valeur avant d'entrer dans la
+bibliothèque. Le tableau~\ref{tab:avatar-scripts} les liste dans l'ordre de la chaîne, avec la branche où chacun a été développé et
+son rôle. Chaque étape a été développée sur sa branche,
 puis toutes ont été fusionnées dans \code{dev} le 23 novembre 2026 (tag \code{tm-v2-avatars-dev}) ; seul le son des visualisations
 touche la bibliothèque. Les sorties vont dans \code{.e2e_outputs/}, jamais versionné.
 
@@ -1269,7 +1408,7 @@ Script & Branche & Rôle \\
 \code{sam3d_body/reid_people.py} & \code{fix/reid-shots} & Ré-identification entre plans (DINOv2, corps et tête) \\
 \code{sam3d_body/apply_people.py} & \code{optim/motion-fidelity} & Paramètres de chaque image rangés par personne \\
 \code{sam3d_body/keypoint_view.py} & \code{fix/offframe-keypoints} & Points 2D hors cadre ou sur une autre personne écartés \\
-\code{sam3d_body/body_refit.py} & \code{fix/body-refit} et suivantes & Recalage du corps entier et des pieds sur RTMW, terme de silhouette au bord du cadre \\
+\code{sam3d_body/body_refit.py} & \code{fix/body-refit} et suivantes & Recalage du corps entier et des pieds sur RTMW, terme de silhouette au bord du cadre ; profondeur des membres gardée (\code{--keep_depth}, \code{fix/refit-keep-depth}) \\
 \code{scene3d/utility_pose.py} & \code{eval/avatar-utility} & ViTPose sur l'original et les rendus \\
 \code{scene3d/render_avatars.py} & \code{feature/avatar-render} & Vidéo avec avatars : maillage reconstruit, fond de la caméra ou gris, morphologie propre ou neutre, son et sous-titres \\
 \code{sam3d_body/robust_smooth.py}, \code{smooth_params.py --variants robust} & \code{optim/motion-fidelity} & Lissage robuste : valeurs aberrantes retirées, parties cachées moins crues, Kalman avant-arrière, profondeur à part \\
@@ -1281,9 +1420,12 @@ Script & Branche & Rôle \\
 \end{tabularx}
 \end{table}
 
+Les mesures d'identité sur MEVID et la vérité 3D de MoVi ont leurs propres scripts, qui préparent les données, passent la chaîne et
+calculent les scores (tableau~\ref{tab:mevid-scripts}).
+
 \begin{table}[H]
 \centering
-\caption{Scripts des mesures sur MEVID.}
+\caption{Scripts des mesures sur MEVID et MoVi.}
 \label{tab:mevid-scripts}
 \scriptsize
 \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{4.9cm}>{\raggedright\arraybackslash}p{3.9cm}Y@{}}
@@ -1296,11 +1438,14 @@ Script & Branche & Rôle \\
 \code{mevid/attack_params.py} & \code{experiment/mevid-reid} & Attaquants sans entraînement sur les paramètres (morphologie, mouvement) \\
 \code{mevid/cal_eval.py} & \code{experiment/mevid-reid} & Évaluation de CAL sur un seul GPU, avec le code et les poids de l'article MEVID \\
 \code{mevid/gait_attack.py} & \code{experiment/gait-attack} & Attaquant de démarche GaitGraph2 \\
+\code{movi/prepare_clips.py} & \code{eval/movi-groundtruth} & Huit actions par sujet et par caméra mises bout à bout, correspondance des images avec la capture \\
+\code{movi/movi_chain.sh} & \code{eval/movi-groundtruth} & La chaîne avatar complète sur chaque vidéo, chaque étape sautée si elle est déjà faite \\
+\code{movi/movi_eval.py} & \code{eval/movi-groundtruth} & Erreur 3D, ordre des pieds, démarche et gestes contre la capture \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\paragraph{Choix notables.}
+\paragraph{Choix notables.} Quatre choix d'implémentation ont une conséquence sur les résultats ou leur reproduction :
 \begin{itemize}
     \item \textbf{Reprise après arrêt.} Les calculs longs (MEVID : 2~h~43) écrivent une archive par piste sous un nom temporaire,
     renommée une fois complète : une relance repart de la dernière piste finie.
@@ -1319,8 +1464,41 @@ Script & Branche & Rôle \\
 \label{chap:resultats}
 % =============================================================================
 
+Ce chapitre rapporte les mesures dans l'ordre où elles ont été faites, car chacune a motivé la suivante. Il suit les deux parties du
+travail, et chaque section commence par la question qu'elle traite. Le tableau~\ref{tab:res-map} donne la carte du chapitre : les
+groupes de sections, ce que chacun cherche à savoir et la question de l'introduction à laquelle il répond.
+
+\begin{table}[H]
+\centering
+\caption{Carte du chapitre : groupes de sections, ce qu'ils cherchent et questions de l'introduction auxquelles ils répondent.}
+\label{tab:res-map}
+\scriptsize
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{4.6cm}Yl@{}}
+\toprule
+Sections & Ce qu'on cherche & Questions \\
+\midrule
+\multicolumn{3}{@{}l}{\textit{Première partie : des données justes}} \\
+Banc, intégration, optimisations (\ref{sec:res-banc} à \ref{sec:res-optim}) & Quel modèle de pose est le meilleur, et à quel coût & Q1 à Q5 \\
+Suites du 13 octobre (\ref{sec:phase2-reunion}) & Expliquer deux résultats inattendus, tester sur un jeu complet & Q1, Q5 \\
+Test de bout en bout et outils modernisés (\ref{sec:e2e} à \ref{sec:mediapipe-tasks}) & psifx tient-il sur des vidéos réelles, et que corriger & Q2, Q3 \\
+Maillage, vérité terrain du talk-show (\ref{sec:sam3dbody} à \ref{sec:full-run}) & Ajouter la 3D, et vérifier le choix des modèles sur une vidéo réelle annotée & Q1, Q4 \\
+\midrule
+\multicolumn{3}{@{}l}{\textit{Seconde partie : des données exploitables}} \\
+Paramètres, images clés, vidéo avec avatars (\ref{sec:res-params} à \ref{sec:res-avatars}) & Reproduire la vidéo à partir des paramètres, à un coût praticable & Q6 \\
+Personnes, stabilité, mouvement, visage, mains, locuteurs (\ref{sec:res-people} à \ref{sec:res-demo}) & Rendre des avatars fidèles sur le talk-show & Q7 \\
+Quatre scénarios, danses, réidentification (\ref{sec:res-scenarios} à \ref{sec:res-reid}) & Trouver et corriger les défauts sur des vidéos plus difficiles & Q7, Q9 \\
+Utilité, MoVi (\ref{sec:res-utility}, \ref{sec:res-movi}) & Le comportement est-il gardé : relu par un outil, puis contre la vérité 3D & Q7 \\
+MEVID, identité (\ref{sec:res-mevid}, \ref{sec:res-identity}) & La chaîne tient-elle en surveillance, et que reste-t-il de l'identité & Q8, Q9 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
 \section{Banc de recherche}
 \label{sec:res-banc}
+
+Le banc répond aux quatre premières questions avant toute intégration : quel est le gain de précision sur MediaPipe (Q1), la
+stabilité suit-elle (Q2), à quelle vitesse (Q3), et un modèle domine-t-il partout (Q4) ? Le tableau~\ref{tab:banc} donne, pour chaque
+candidat, la précision sur les 50 images COCO, la vitesse et la stabilité sur la vidéo, et s'il fait partie du front de Pareto.
 
 \begin{table}[H]
 \centering
@@ -1349,7 +1527,8 @@ section~\ref{sec:res-optim}).
 \end{table}
 
 Classement pondéré (poids égaux, min-max) : 1.~RTMO (0,720), 2.~RTMPose (0,491), 3.~ViTPose (0,473),
-4.~MediaPipe (0,473), 5.~DETRPose (0,410), 6.~Sapiens2-0.4B (0,404), 7.~Sapiens2-0.8B (0,288).
+4.~MediaPipe (0,473), 5.~DETRPose (0,410), 6.~Sapiens2-0.4B (0,404), 7.~Sapiens2-0.8B (0,288). La figure~\ref{fig:pareto} montre
+le compromis entre précision et vitesse : aucun modèle n'est à la fois le plus précis et le plus rapide.
 
 \begin{figure}[H]
 \centering
@@ -1364,6 +1543,9 @@ la qualité de la pose de celle de la détection), et celles du détecteur de RT
 
 \section{Intégration dans psifx}
 \label{sec:res-integration}
+
+Un modèle intégré doit garder dans psifx la précision mesurée par le banc. Le tableau~\ref{tab:integration} mesure donc chaque
+commande psifx sur la vidéo des 50 images COCO et sur l'extrait de 8 images du test de non-régression.
 
 \begin{table}[H]
 \centering
@@ -1391,6 +1573,10 @@ détecteur). Tous gagnent plus de 0,5 d'OKS sur MediaPipe.
 
 \section{Optimisations d'inférence}
 \label{sec:res-optim}
+
+Q5 demande si les optimisations rendent les modèles plus praticables sans perte. Le tableau~\ref{tab:optim} donne, pour chaque modèle
+et chaque optimisation, le temps par image, le gain par rapport à fp32 sur le même appareil, et la précision mesurée dans psifx :
+une ligne n'est un succès que si le gain est positif et l'OKS inchangé.
 
 \begin{table}[H]
 \centering
@@ -1429,6 +1615,9 @@ Modèle & Appareil & Configuration & ms/image & Gain & OKS & Détection \\
 \end{table}
 
 \subsection{Où part le temps}
+
+Une optimisation du modèle ne sert à rien si le temps est ailleurs. Cette sous-section décompose donc le temps de ViTPose par étape
+(tableau~\ref{tab:vitpose-profil}) et sépare le coût fixe du coût par image pour DETRPose.
 
 \begin{table}[H]
 \centering
@@ -1472,14 +1661,12 @@ parfait sur lui plafonnerait à environ 1,3$\times$ de bout en bout. Pour DETRPo
 dans le pont entre psifx et l'environnement de DETRPose (écriture et relecture PNG, prétraitement PIL) : l'effet
 de l'optimisation du modèle disparaît presque entièrement de bout en bout.
 
-Les sections suivantes couvrent la phase qui a suivi la réunion du 13 octobre 2026 : les quatre demandes faites à cette réunion,
-un test de bout en bout de psifx sur des vidéos réelles, la correction du suivi SAM3 qu'il a rendue nécessaire, puis une vérité
-terrain sur un talk-show et les mesures qu'elle permet. Les dernières sections rapportent les mesures de la seconde phase : maillage,
-images clés, vidéo avec avatars et sa fidélité (lissage, visage, mains, locuteurs, corrections, danses humaines, ré-identification),
-utilité, fiabilité et identité sur MEVID.
-
 \section{Suites de la réunion du 13 octobre}
 \label{sec:phase2-reunion}
+
+Deux résultats précédents restaient inexpliqués : ViTPose perd sa première place une fois dans psifx, et l'INT8 est à la fois plus
+lent et moins précis. La réunion du 13 octobre 2026 a demandé d'en trouver la cause, de réunir RTMO et ViTPose dans une seule commande
+et de tester la précision sur un jeu complet et moins connu que COCO. Les quatre sous-sections suivantes répondent à ces demandes.
 
 \subsection{Pourquoi ViTPose est moins bon que prévu}
 
@@ -1559,6 +1746,9 @@ images de personnes occultées, branche \code{feature/tests-ochuman}) le complè
 \section{Test de bout en bout}
 \label{sec:e2e}
 
+Toutes les mesures précédentes portent sur des images isolées. Or un chercheur donne à psifx des vidéos entières, montées, bruitées,
+avec plusieurs personnes. Ce test vérifie si la chaîne complète tient dans ces conditions, et ce qu'il faut corriger.
+
 \subsection{Objectif et chaîne testée}
 
 Les chapitres précédents mesurent la pose sur des images. Ce test vérifie que psifx transforme des vidéos réelles
@@ -1598,6 +1788,9 @@ script d'association par les lèvres comble ce manque sans matériel : il sort l
 
 \subsection{Vidéos}
 
+Les vidéos sont choisies pour aller du cas le plus simple au plus difficile, chacune ajoutant une difficulté (montage, musique,
+visage non humain). Le tableau~\ref{tab:e2e-videos} les décrit.
+
 \begin{table}[H]
 \centering
 \caption{Vidéos du test, de la plus simple à la plus difficile.}
@@ -1619,6 +1812,9 @@ Le corpus AMI, prévu au départ pour les réunions, n'a pas pu être utilisé :
 copies vidéo sur Hugging Face ont disparu. AVA-ActiveSpeaker le remplace pour mesurer l'association voix--personne.
 
 \subsection{Résultats}
+
+Le tableau~\ref{tab:e2e-resultats} donne, pour chaque vidéo, ce que la chaîne a produit (personnes suivies, poses, voix, mots) et son
+coût, exprimé en multiple de la durée de la vidéo.
 
 \begin{table}[H]
 \centering
@@ -1643,6 +1839,7 @@ V4 & 1 & 87\,\% & 94\,\% & 1 & 0\,\% & 18,3$\times$ \\
 72\,\% des images, et une pose est trouvée sur 98\,\% des images où elles le sont.
 \end{table}
 
+Ces résultats se lisent sur quatre points :
 \begin{itemize}
     \item \textbf{Association voix--personne}. V1 : 100\,\% d'accord avec les micros ; la voix hors champ est bien
     classée hors champ. V2 : sur 1784 instants où quelqu'un parle, la personne désignée est la bonne dans 65\,\% des
@@ -1664,6 +1861,8 @@ V4 & 1 & 87\,\% & 94\,\% & 1 & 0\,\% & 18,3$\times$ \\
     sur ce portable.
 \end{itemize}
 
+La figure~\ref{fig:e2e-v3} montre le résultat sur le talk-show : une vidéo reconstruite uniquement à partir des données extraites.
+
 \begin{figure}[H]
 \centering
 \IfFileExists{figures/e2e_v3_frame.jpg}{%
@@ -1675,6 +1874,7 @@ et panneau 3D à droite, sous-titre de la couleur de la personne qui parle.}
 
 \subsection{Limites observées}
 
+Le test a aussi montré où la chaîne casse. Ces limites ont orienté les corrections des sections suivantes :
 \begin{itemize}
     \item \textbf{Visage non humain} (V4) : MediaPipe ne trouve le visage animé que sur 7\,\% du temps chanté ; sans
     lèvres, pas d'association. Le corps est bien suivi, la queue est ignorée (absente des squelettes).
@@ -1696,6 +1896,9 @@ transmise ; MediaPipe écrit 468 points de visage quand il n'en trouve pas, mais
 
 \section{Suivi SAM3 à travers les changements de plan}
 \label{sec:sam3-plans}
+
+Le test de bout en bout a montré que le suivi se perdait sur le talk-show. Or tout le reste (pose, voix, avatars) suppose qu'une piste
+est une personne. Cette section cherche la cause, la corrige et mesure la correction.
 
 \subsection{Le problème}
 
@@ -1761,6 +1964,9 @@ DINOv2-small (classe, moyenne de 8 vues) & \textbf{0,966} & \textbf{0,913} \\
 \end{tabular}
 \end{table}
 
+Le tableau~\ref{tab:sam3-plans} compare, sur la première minute du talk-show, le suivi d'origine, la seule suppression des masques
+en double (NMS) et la correction complète : nombre de pistes, pistes qui mélangent les deux personnes, et temps de calcul.
+
 \begin{table}[H]
 \centering
 \caption{Suivi SAM3 sur la première minute de V3 (1502 images, 2 personnes, 30 coupes).}
@@ -1792,6 +1998,8 @@ plan (15\,\%). Le suivi prend 6192\,s, soit 18,6$\times$ le temps réel.
 \section{Diarisation : pyannote \code{community-1}}
 \label{sec:community1}
 
+Le test de bout en bout a montré une diarisation qui trouve trop de voix (4 pour 2 personnes sur le film), ce qui empêche de relier
+chaque phrase à la bonne personne. Cette section vérifie si la nouvelle version de pyannote fait mieux, en particulier dans le bruit.
 pyannote a publié en 2025 le pipeline \code{community-1} \cite{pyannote_community1}, qui demande
 \code{pyannote.audio}~4. Il a été comparé à la \code{3.1} sur sa propre branche
 (\code{feature/diarization-community-1}, note \code{research/08_diarization_community1.md}).
@@ -1814,7 +2022,8 @@ télémétrie.
 \end{itemize}
 V1 a été mélangée à trois bruits, à 10, 5 et 0\,dB de RSB : un bruit rose, la musique de V4 (voix chantée
 comprise) et un brouhaha (trois copies décalées du talk-show). Le cas réaliste est celui où le nombre de
-locuteurs n'est pas donné au modèle.
+locuteurs n'est pas donné au modèle. Le tableau~\ref{tab:community1} compare les deux versions sur ces cas : le bon locuteur actif
+sur le film, l'erreur de diarisation (DER, plus bas est meilleur) et le nombre de voix trouvées quand le bruit augmente.
 
 \begin{table}[H]
 \centering
@@ -1887,6 +2096,9 @@ branche \code{feature/mediapipe-tasks} (note \code{research/09_mediapipe_tasks.m
     \item \textbf{Système.} mediapipe~1.x a besoin de \code{libEGL} et de \code{libGLESv2}, ajoutées aux Dockerfiles.
 \end{itemize}
 
+Il restait à vérifier que le changement d'API ne coûte rien. Le tableau~\ref{tab:mp-tasks} compare les deux API sur le temps de
+calcul, la précision sur COCO et la part des images où un visage est trouvé.
+
 \begin{table}[H]
 \centering
 \caption{Ancienne API contre API \enquote{Tasks} sur les pistes du test de bout en bout (CPU) et sur COCO.}
@@ -1927,6 +2139,8 @@ locuteurs (97,7\,\% dans les trois cas). Si la diarisation coupe l'intervieweur 
 \section{Maillage 3D du corps : SAM~3D Body}
 \label{sec:sam3dbody}
 
+psifx ne donnait que des points 2D, alors que la posture, la profondeur et plus tard les avatars demandent le corps en 3D. Cette
+section vérifie si SAM~3D Body peut l'ajouter à partir de ce que psifx calcule déjà, et avec quelle précision.
 SAM~3D Body \cite{sam3dbody2026} reconstruit à partir d'une image le maillage complet d'une personne, mains et pieds
 compris (modèle MHR, environ 18\,000 sommets), ainsi que 70 points 3D en mètres. Il accepte une boîte et un masque
 comme guides. psifx produit déjà ces masques avec SAM3 : nous pouvons donc lui indiquer quelle personne reconstruire, sans
@@ -2065,7 +2279,8 @@ mesurer.
 \section{Comparaison de modèles récents sur ces annotations}
 \label{sec:hf-pose}
 
-L'inventaire de Hugging Face (565 dépôts) laisse sept familles de modèles de pose humaine. Chaque modèle traite les images
+Le choix des modèles s'était fait sur COCO. Avec une vérité terrain sur une vraie vidéo d'interaction, il faut vérifier si ce choix
+tient, y compris face aux modèles sortis depuis. L'inventaire de Hugging Face (565 dépôts) laisse sept familles de modèles de pose humaine. Chaque modèle traite les images
 entières, et le temps est mesuré du cadre RGB aux personnes, détecteur compris (tableau~\ref{tab:hf-pose}, note
 \code{research/12_modeles_pose_huggingface.md}).
 
@@ -2114,7 +2329,7 @@ RTMO-s & 0,894 & 0,909 & 0,986 & 5\,\% & 8 \\
 \section{Exécution complète sur l'extrait du talk-show}
 \label{sec:full-run}
 
-Toutes les commandes du README et la chaîne de bout en bout ont tourné sur l'extrait, puis ont été mesurées contre les
+Il restait à mesurer psifx tel qu'un utilisateur l'emploie, de bout en bout, contre ces nouvelles références. Toutes les commandes du README et la chaîne de bout en bout ont tourné sur l'extrait, puis ont été mesurées contre les
 références (tableau~\ref{tab:full-run}).
 
 \begin{table}[H]
@@ -2159,7 +2374,8 @@ le tag \code{tm-v1-optimisations} (8 novembre 2026).
 \section{Paramètres du maillage et reproductibilité}
 \label{sec:res-params}
 
-SAM~3D Body a tourné sur tout l'extrait du talk-show (9\,352 images calculées, une sur 2), en gardant cette fois tous les
+Q6 demande d'abord si les paramètres du modèle du corps suffisent à reproduire la vidéo : sans cela, on ne pourrait pas changer la
+morphologie en gardant le mouvement. SAM~3D Body a tourné sur tout l'extrait du talk-show (9\,352 images calculées, une sur 2), en gardant cette fois tous les
 paramètres MHR : 2~h~43. Les paramètres reconstruisent le maillage de leur propre calcul à 0,2~mm près (médiane), et l'archive pèse
 42~Mo au lieu de 1,3~Go de sommets. L'OKS sur les 200 images annotées reste de 0,849.
 
@@ -2199,6 +2415,7 @@ Toutes les images, mode \code{body} & 100\,\% & 34~min & 0,854 \\
 \end{tabular}
 \end{table}
 
+Les constats suivants ressortent du tableau :
 \begin{itemize}
     \item Au seuil de 40~mm, les images clés battent un espacement fixe d'une image sur 4, qui calcule pourtant plus d'images
     (51\,\%) : l'erreur du maillage au 95\textsuperscript{e} centile tombe de 442 à 66~mm pour la personne la plus mobile.
@@ -2213,7 +2430,8 @@ Toutes les images, mode \code{body} & 100\,\% & 34~min & 0,854 \\
 \section{Vidéo avec avatars}
 \label{sec:res-avatars}
 
-\code{render_avatars.py} reproduit le talk-show complet aux niveaux A2, A3 et A4 (figure~\ref{fig:avatar-levels}), avec le son et les
+Avec les paramètres et un coût praticable, la vidéo avec avatars peut être produite. Cette section vérifie qu'elle existe à chaque
+niveau d'apparence et ce que coûte son rendu. \code{render_avatars.py} reproduit le talk-show complet aux niveaux A2, A3 et A4 (figure~\ref{fig:avatar-levels}), avec le son et les
 sous-titres colorés par personne. Le rendu prend 0,063~s par image seul sur la carte graphique (20~min pour les 5~min de vidéo à 60 images/s),
 0,20~s quand elle est partagée avec d'autres calculs. Les premières vidéos partent des pistes brutes ; la version finale part des
 personnes réunies et lissées (sections~\ref{sec:res-people} et \ref{sec:res-smooth}).
@@ -2246,6 +2464,9 @@ talk-show, la femme a deux pistes (gros plans et plans larges), et des danseurs 
 avatars. Pour le mesurer, les 297 personnes annotées ont été classées en quatre catégories (homme, femme, incrustation ou non identifiable). 
 Un premier étiquetage a été réalisé avec une assistance automatisée à partir de planches de découpes, puis les annotations ont été vérifiées manuellement.
 
+Le tableau~\ref{tab:people} donne, pour chaque façon de regrouper les pistes, la part des personnes annotées attribuées au bon
+avatar.
+
 \begin{table}[H]
 \centering
 \caption{Attribution des 176 personnes annotées reliées à un maillage. Chaque identifiant prédit prend son étiquette majoritaire.}
@@ -2263,6 +2484,7 @@ Pistes fusionnées par la morphologie & 54,5\,\% \\
 \end{tabularx}
 \end{table}
 
+Le tableau montre les points suivants :
 \begin{itemize}
     \item \textbf{La morphologie ne reconnaît pas les personnes ici} : regrouper par les paramètres d'identité confond l'homme et la
     femme, car l'estimation change avec le cadrage (gros plan ou plan large).
@@ -2302,6 +2524,7 @@ Morphologie fixée & 8,7 & 0,822 & 0,911 & 17 \\
 \end{tabular}
 \end{table}
 
+On en retient les points suivants :
 \begin{itemize}
     \item Le lissage sur 7 images divise le tremblement par 2,8 sans toucher aux poignets (PCK 0,917 contre 0,918) : il n'efface pas
     les gestes, ce qui compte pour le cas d'utilisation.
@@ -2319,7 +2542,7 @@ Les vidéos de la section précédente restaient saccadées, pour deux causes me
 deux et gardée jusqu'à la suivante : l'avatar bougeait par paliers à 30 images/s. Ensuite, des à-coups rares mais grands subsistaient.
 Pour les trouver, \code{motion_diag.py} mesure l'accélération de chaque articulation en repère caméra et compte les \enquote{pics} :
 une articulation à plus de 40~mm de la moyenne de ses deux voisines, c'est-à-dire une téléportation d'une image.
-
+Cette mesure a mis en évidence les causes suivantes :
 \begin{itemize}
     \item \textbf{Les plus gros pics sont des erreurs de profondeur} : jusqu'à 1,7~m sur une seule image, l'avatar rétrécit puis revient.
     \item \textbf{Savitzky-Golay étale une valeur fausse} sur ses voisines au lieu de la retirer.
@@ -2359,6 +2582,7 @@ OKS / PCK@0,05 / PCK poignets & 0,830 / 0,770 / 0,920 & 0,824 / 0,776 / 0,922 & 
 \end{tabularx}
 \end{table}
 
+Le tableau en montre l'effet :
 \begin{itemize}
     \item \textbf{Le mouvement devient lisse sans perdre la pose} : plus aucun pic, l'accélération des poignets est divisée par 34, et
     le PCK des poignets reste celui du brut (0,922), donc les gestes ne sont pas aplatis.
@@ -2377,7 +2601,7 @@ Le visage des avatars restait figé. La cause est dans le code de SAM~3D Body : 
 à zéro en sortie, quel que soit le mode. Il faut donc une autre source. Les noms des 72 expressions de MHR sont publiés
 \cite{mhrfaceexpr} : la conversion depuis les 52 blendshapes ARKit de MediaPipe Face Landmarker est une table de correspondance nom
 à nom, et non un modèle appris.
-
+La chaîne du visage comporte les étapes suivantes :
 \begin{itemize}
     \item \textbf{Lecture} (\code{face_blendshapes.py}) : MediaPipe sur un carré autour de chaque visage, avec une marge de 2,4 (à 1,8,
     le détecteur manquait la moitié des visages de l'homme). Quand psifx ne place pas le visage, la tête de SAM~3D Body le fait : la
@@ -2388,6 +2612,9 @@ Le visage des avatars restait figé. La cause est dans le code de SAM~3D Body : 
     \item \textbf{Rendu} : 32 niveaux d'ombre et une lumière de côté au lieu de 6 niveaux face à la caméra, pour que le relief des
     lèvres se voie (7~ms de plus par maillage).
 \end{itemize}
+
+Pour savoir si l'expression passe vraiment, MediaPipe est repassé sur le visage de l'avatar et son signal est corrélé à celui de
+l'original (tableau~\ref{tab:face}).
 
 \begin{table}[H]
 \centering
@@ -2448,6 +2675,7 @@ Accélération p95 des poignets (mm) & 61,9 & 1,8 & 2,5 \\
 \end{tabularx}
 \end{table}
 
+Le tableau appelle les remarques suivantes :
 \begin{itemize}
     \item \textbf{L'erreur des mains est divisée par 2,7} pour un tremblement à peine plus grand que celui du lissage, qui retirait le
     bruit mais pas l'erreur (même erreur que le brut).
@@ -2471,6 +2699,8 @@ logique :
     différentes à 0,03--0,33 ; le résultat ne bouge pas entre les seuils 0,4 et 0,6).
 \end{enumerate}
 Le nombre de personnes n'est plus donné : 6 n'est qu'une borne haute.
+
+Le tableau~\ref{tab:speakers} compare l'ancienne et la nouvelle chaîne sur trois vidéos dont on connaît le vrai locuteur.
 
 \begin{table}[H]
 \centering
@@ -2638,6 +2868,9 @@ Ces quatre corrections ont été faites, chacune sur sa branche ; leurs résulta
 \section{Corrections du catalogue}
 \label{sec:res-fixes}
 
+Le catalogue a désigné des causes plutôt que des symptômes. Cette section rapporte chaque correction et vérifie qu'elle supprime la
+cause sans dégrader le reste.
+
 \paragraph{Points 2D hors cadre ou hors de la personne.} \code{keypoint_view.py} ne garde un point 2D que s'il est dans l'image
 (hors des bandes noires, trouvées une fois par vidéo, et à plus de 1,5\,\% de la hauteur du bord) et sur le masque SAM3 de sa personne,
 dilaté de 12~px. Sur AVA, 51\,\% des points de main RTMW sont ainsi écartés. L'essentiel de l'erreur était dans la mesure : sur les
@@ -2675,12 +2908,16 @@ Mesure & Avant & Après \\
 AVA, erreur des mains mesurée (points hors cadre écartés) & 0,50 / 0,99 & 0,10 / 0,40 \\
 AVA, erreur du corps mesurée & 0,20 / 0,27 & 0,05 / 0,12 \\
 AVA, fausses coupes & 21 & 0 \\
-Talk-show, OKS / PCK@0,05 / PCK des poignets (annotations) & 0,816 / 0,768 / 0,922 & \textbf{0,841 / 0,790 / 0,931} \\
+Talk-show, OKS / PCK@0,05 (annotations, recalage actuel du corps)$^*$ & 0,827 / 0,781 & \textbf{0,856 / 0,816} \\
 Talk-show, erreur sur les images retirées & 0,063 / 0,055 & 0,030 / 0,032 \\
 V1, erreur sur les images retirées & 0,035 & 0,019 \\
 AVA, erreur sur les images retirées & 0,052 / 0,115 & 0,030 / 0,074 \\
 \bottomrule
 \end{tabularx}
+
+\smallskip
+\footnotesize $^*$ Points du maillage projetés directement, même mesure pour les deux colonnes (voir le paragraphe qui suit le
+tableau~\ref{tab:legs}).
 \end{table}
 
 Le recalage augmente un peu le tremblement du talk-show (0,004 à 0,011 torse par image$^2$), qui reste 14 fois plus bas que celui du
@@ -2729,8 +2966,18 @@ Talk-show, OKS / PCK des poignets & 0,816 / 0,922 & \textbf{0,835 / 0,924} & 0,8
 \end{tabularx}
 \end{table}
 
-Quand les pieds se croisent, l'avatar croise aussi les jambes. Quel pied est devant reste sans vérité terrain : même les modèles
-vidéo récents ratent les mouvements de pied complexes \cite{wehrbein2026footmr}.
+Quand les pieds se croisent, l'avatar croise aussi les jambes. Les danses n'ont pas de vérité terrain pour dire quel pied est
+devant, et même les modèles vidéo récents ratent les mouvements de pied complexes \cite{wehrbein2026footmr}. Sur la marche et la
+course de MoVi, mesurées depuis contre la capture, le bon pied est devant sur 99,9 à 100\,\% des images (section~\ref{sec:res-movi}).
+
+\paragraph{Une mesure de l'OKS corrigée.} Les OKS du talk-show des tableaux~\ref{tab:motion} et~\ref{tab:legs}, et de la
+section~\ref{sec:res-reid}, reconstruisent chaque point COCO par une combinaison de sommets ajustée sur chaque dossier, contre les
+points 2D stockés dans l'archive. Or le recalage change le maillage sans changer ces points stockés : l'ajustement est alors moins bon
+(19 à 23~mm d'erreur, contre 7~mm sans recalage), et la mesure désavantage les dossiers recalés. Mesurés en projetant directement les
+points du maillage, avec la même projection pour tous les dossiers, les OKS du talk-show sont de 0,827 sans recalage, \textbf{0,856}
+après le recalage actuel du corps (\code{--keep_depth 3}) et 0,847 après celui des mains (tableau~\ref{tab:fixes}). Le recalage
+apporte donc plus que ne le disaient ces tableaux ; les comparaisons faites à l'intérieur d'un même dossier (lissages du
+tableau~\ref{tab:motion}) restent valables.
 
 \paragraph{Les mouvements secs.} Vers 10~s, le danseur de V5 tape du pied en croisant les bras. L'étude étape par étape montre que
 RTMW voit deux levers de pied de 100 à 130~px, que SAM~3D Body en rend 50 à 70, que le lissage les efface et que le recalage ne les
@@ -2762,6 +3009,9 @@ itérations \\
 \bottomrule
 \end{tabularx}
 \end{table}
+
+Le tableau~\ref{tab:sharp-res} mesure le résultat sur le passage le plus difficile de V5, les tapes de pied et les bras croisés du
+danseur.
 
 \begin{table}[H]
 \centering
@@ -2806,7 +3056,8 @@ pas des plans de montage \cite{balasubramanian2026reid} ; SigLIP2, essayé aussi
 poussée, la jambe du voisin ne peut plus être prise. Un point posé sur le masque d'une autre personne est écarté. Quand une personne
 sort du cadre, rien ne tenait ses membres : l'avatar se couchait ou levait le bras. Sur les images où le masque touche le bord, le
 recalage demande maintenant que les points du corps et le milieu de chaque membre tombent sur un masque SAM3 ou hors du cadre. Ailleurs,
-ce terme est absent : une jambe cachée par une table n'est pas absente.
+ce terme est absent : une jambe cachée par une table n'est pas absente. La figure~\ref{fig:v5-reid} montre l'effet de ces
+corrections sur la poussée hors du cadre.
 
 \begin{figure}[H]
 \centering
@@ -2835,6 +3086,9 @@ toute personne filmée reçoit son avatar, même hors du plateau. Deux défauts 
 \label{fig:ts-explainer}
 \end{figure}
 
+Le tableau~\ref{tab:reid-res} vérifie que ces corrections ne dégradent pas le reste : erreur du recalage et accélération, avant et
+après, sur chaque vidéo.
+
 \begin{table}[H]
 \centering
 \caption{Ré-identification, voisin masqué et bord du cadre : erreur médiane du recalage (torse) et accélération 2D au 95\textsuperscript{e}
@@ -2854,6 +3108,7 @@ Talk-show & 0,0200 / 0,0216 $\to$ 0,0193 / 0,0221 & 0,0064 / 0,0086 $\to$ 0,0067
 \end{tabularx}
 \end{table}
 
+Vidéo par vidéo, les corrections donnent les résultats suivants :
 \begin{itemize}
     \item \textbf{V5} : 6 morceaux changent de personne ; chacun garde sa couleur avant et après le flash. Pendant la poussée, l'erreur
     à la cheville de l'homme tombe de 198~px au pire à 3 à 44~px. Plus de bras levé quand il sort, plus d'avatar couché pour la danseuse
@@ -2890,6 +3145,7 @@ Ré-identification DINOv2 & 100\,\% & 100\,\% & 99,2\,\% \\
 \end{tabular}
 \end{table}
 
+Ces étiquettes montrent les points suivants :
 \begin{itemize}
     \item \textbf{Aucune confusion entre l'homme et la femme} (117 et 137 étiquettes), et l'explicateur devient une troisième personne,
     là où les couleurs le confondaient avec l'animateur (6 étiquettes).
@@ -2908,7 +3164,8 @@ Ré-identification DINOv2 & 100\,\% & 100\,\% & 99,2\,\% \\
 \section{Utilité : un outil lit-il encore le corps sur l'avatar ?}
 \label{sec:res-utility}
 
-ViTPose, le meilleur modèle de pose sur ces annotations, est passé sur l'original et sur chaque vidéo avec avatars, aux 200 images
+Q7 demande si le comportement reste observable sur l'avatar. Une première réponse, sans observateur humain : un outil de pose lit-il
+sur l'avatar la même posture que sur l'original ? ViTPose, le meilleur modèle de pose sur ces annotations, est passé sur l'original et sur chaque vidéo avec avatars, aux 200 images
 annotées, avec les mêmes boîtes de personnes pour toutes les vidéos : seule la lecture de la pose est mesurée, pas la détection
 (tableau~\ref{tab:res-utility}).
 
@@ -2932,6 +3189,7 @@ A4 final & 0,685 & 0,868 & 0,820 & 0,886 \\
 \end{tabular}
 \end{table}
 
+Le tableau se lit ainsi :
 \begin{itemize}
     \item \textbf{L'avatar transmet ce que le modèle a extrait.} Sur A2, ViTPose relit un OKS de 0,848, celui de SAM~3D Body lui-même
     (0,849) : la perte par rapport à l'original vient de l'estimation 3D, pas du rendu.
@@ -2949,10 +3207,108 @@ que les mesures suivantes (gestes dans le temps, tête, bouche) et une éventuel
 aussi été faite avant les recalages du corps et des mains (sections~\ref{sec:res-hands} à~\ref{sec:res-reid}) : elle est à refaire sur
 la chaîne actuelle.
 
+\section{Une vérité 3D : les avatars contre la capture de mouvement (MoVi)}
+\label{sec:res-movi}
+
+Les mesures précédentes comparent l'avatar à l'image, jamais au vrai mouvement en 3D. Or le cas d'utilisation et les analyses en aval,
+comme la démarche, supposent que l'avatar bouge comme la personne, profondeur comprise. Cette section mesure donc l'avatar contre la
+capture de mouvement de MoVi, selon le protocole de la section~\ref{sec:movi-method} : réglages sur le sujet 1, résultats sur les
+sujets 2 à 5, que les réglages n'ont jamais vus.
+
+\paragraph{Erreur 3D, étape par étape.} Le tableau~\ref{tab:movi} suit l'avatar le long de la chaîne : sortie brute de SAM~3D Body,
+après le lissage robuste, après l'ancien recalage sur RTMW, et après le recalage actuel. Il donne l'erreur 3D moyenne par
+articulation (MPJPE, hanches alignées ; PA-MPJPE, après alignement complet), l'erreur de profondeur du centre des hanches et la part
+des images où le bon pied est devant.
+
+\begin{table}[H]
+\centering
+\caption{MoVi, sujets 2 à 5 (test), moyenne sur les 8 actions. Face / profil. Ordre des pieds : moyenne sur les 4 actions où les
+pieds alternent.}
+\label{tab:movi}
+\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Étape & MPJPE (mm) & PA-MPJPE (mm) & Profondeur (mm) & Ordre des pieds \\
+\midrule
+SAM~3D Body, brut & 77,7 / 83,8 & 41,9 / 45,8 & 194 / 253 & 100 / 100\,\% \\
+Lissage robuste & 77,4 / 84,3 & 41,4 / 44,8 & 194 / 254 & 99,9 / 100\,\% \\
+Ancien recalage & 83,2 / 93,6 & 48,2 / 53,1 & 198 / 274 & 99,7 / 99,1\,\% \\
+\textbf{Recalage actuel} (\code{--keep_depth 3}) & \textbf{76,5 / 84,7} & \textbf{41,1 / 45,7} & 198 / 272 & \textbf{99,9 / 100\,\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Le tableau appelle trois remarques :
+\begin{itemize}
+    \item \textbf{L'ancien recalage dégradait la 3D.} Il rapprochait l'avatar des points 2D, mais en déplaçant les membres le long du
+    rayon de la caméra, direction que les points 2D ne contraignent pas. Sur le sujet 1 vu de profil, le poignet caché derrière le
+    corps passait de 130 à 300~mm d'erreur : RTMW invente sa position avec un score de confiance élevé (environ 2,6, au-dessus du seuil
+    de 1,5) et le recalage le suivait.
+    \item \textbf{La correction garde la profondeur relative.} Le recalage paie désormais tout déplacement de la profondeur d'un point
+    par rapport aux hanches, mesurée sur la pose de départ (\code{--keep_depth}, en tailles de torse). Le poids 3 a été choisi sur le
+    sujet 1 parmi 0,3 à 10. Sur les sujets 2 à 5, il ramène l'erreur au niveau d'avant le recalage (41,1 contre 48,2~mm de face, 45,7
+    contre 53,1~mm de profil). Sur le talk-show, le recalage garde l'essentiel de son gain en 2D (section~\ref{sec:res-fixes}).
+    \item \textbf{La profondeur absolue reste fausse} de 19 à 27~cm sur les sujets de test, contre 4 à 7~cm sur le sujet 1, quelle que
+    soit l'étape. L'échelle du corps et la focale, supposée à 1000~px au lieu des 979 de la calibration, en sont les causes probables.
+    Cette erreur déplace tout le corps sans changer sa forme : les angles et la démarche n'en dépendent pas.
+\end{itemize}
+
+\paragraph{Démarche.} C'est l'analyse demandée en aval. Le tableau~\ref{tab:movi-gait} compare la démarche mesurée sur l'avatar final
+à celle mesurée sur la capture, avec la même méthode, pour la marche et le jogging.
+
+\begin{table}[H]
+\centering
+\caption{MoVi, sujets 2 à 5 : démarche mesurée sur l'avatar final et sur la capture (moyennes), et écart moyen par sujet. Le sujet 2
+ne fait que 2 pas en marchant : sa cadence n'est pas calculée.}
+\label{tab:movi-gait}
+\footnotesize
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Action & Mesure & Face : avatar / vrai & Profil : avatar / vrai & Écart moyen (face / profil) \\
+\midrule
+\multirow{4}{*}{Marche} & Cadence (pas/min) & 77,6 / 77,4 & 77,6 / 77,6 & 0,2 / 0,5 \\
+& Longueur de pas (m) & 0,54 / 0,54 & 0,50 / 0,53 & 0,02 / 0,03 \\
+& Amplitude du genou (°) & 50,3 / 49,3 & 48,6 / 49,3 & 1,5 / 1,5 \\
+& Amplitude de la hanche (°) & 28,6 / 35,2 & 28,9 / 35,2 & 6,6 / 6,3 \\
+\midrule
+\multirow{4}{*}{Jogging} & Cadence (pas/min) & 123,4 / 122,9 & 124,5 / 123,3 & 0,9 / 1,3 \\
+& Longueur de pas (m) & 0,36 / 0,35 & 0,33 / 0,34 & 0,01 / 0,04 \\
+& Amplitude du genou (°) & 52,0 / 53,0 & 51,3 / 53,0 & 2,8 / 1,7 \\
+& Amplitude de la hanche (°) & 28,4 / 32,4 & 29,3 / 32,4 & 4,7 / 4,0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+La démarche se lit sur l'avatar comme sur la capture, avec une exception :
+\begin{itemize}
+    \item \textbf{la cadence, la longueur de pas et l'amplitude du genou sont justes} : moins de 1,3 pas par minute, 4~cm et 3° d'écart
+    en moyenne, dans les deux vues ;
+    \item \textbf{l'amplitude de la hanche est sous-estimée} de 4 à 7°, à toutes les étapes de la chaîne : elle vient de SAM~3D Body
+    lui-même. Une analyse de la flexion de la hanche sur les avatars devrait en tenir compte ;
+    \item \textbf{l'ancien recalage faussait la démarche vue de profil} : sur le jogging, il comptait des pas en trop (cadence de 145
+    au lieu de 123, longueur de pas 0,28 au lieu de 0,34~m). Le recalage actuel n'a plus ce défaut.
+\end{itemize}
+
+\paragraph{Gestes rapides.} Sur les huit actions, l'avatar final garde l'amplitude des poignets (0,97 à 0,99 de la vraie, en médiane)
+et des chevilles (1,03 à 1,09), avec une vitesse de pointe de 1,03 à 1,07 fois la vraie et un retard médian de 0 à 1 image. Le lissage
+robuste ne ralentit donc pas les gestes, et la sortie brute de SAM~3D Body les accélérait (vitesse de pointe des poignets 1,23 à 1,41
+fois la vraie) à cause de son tremblement.
+
+\paragraph{Le poignet caché vu de profil.} C'est la seule faiblesse qui dépend de l'action. Vu de profil, l'erreur après alignement
+reste de 41 à 48~mm pour toutes les actions, sauf les jumping jacks (53~mm) et le salut de la main (49~mm, contre 44 avant le
+recalage), où un bras est caché par le corps. Ignorer les points 2D de RTMW de score inférieur à 3 au lieu de 1,5 (\code{--min_score 3})
+réduit encore cet écart (50 et 43~mm), mais retire aussi des points peu sûrs mais justes. Ce réglage n'est pas activé par défaut tant
+qu'il n'a pas été vérifié sur les danses, où les petits mouvements comptent le plus.
+
+\paragraph{Ce que MoVi ne dit pas.} Les sujets sont seuls, en studio, en tenue près du corps et entièrement visibles. Le résultat vaut
+pour une personne filmée de face ou de profil par une caméra fixe ; il ne dit rien des personnes assises et à moitié cachées du
+talk-show, ni des vidéos montées.
+
 \section{Fiabilité sur des vidéos de surveillance (MEVID)}
 \label{sec:res-mevid}
 
-SAM~3D Body (mode \code{body}) et ViTPose ont tourné sur une fenêtre de 32 images au milieu de chacune des 1\,754 pistes de la
+Q9 demande si la chaîne tient hors du studio : petites personnes, vues du dessus, caméras de surveillance. C'est aussi la condition
+pour mesurer l'identité sur MEVID, puisqu'un avatar raté donnerait un faux succès. SAM~3D Body (mode \code{body}) et ViTPose ont tourné sur une fenêtre de 32 images au milieu de chacune des 1\,754 pistes de la
 partie test de MEVID : 55\,291 découpes, 2~h~43. Chaque découpe est donnée entière comme boîte, sans masque. Sans vérité terrain de
 pose, ViTPose sert de référence 2D ; les deux modèles peuvent se tromper ensemble, et l'OKS, calculé avec la surface de la découpe,
 est indulgent.
@@ -2969,6 +3325,8 @@ quelques personnes assises coupées à la taille, et laisse passer les découpes
 \label{fig:mevid-filter}
 \end{figure}
 
+La figure~\ref{fig:mevid-quality} donne la qualité de la chaîne selon la taille de la personne dans l'image.
+
 \begin{figure}[H]
 \centering
 \includegraphics[width=\textwidth]{figures/mevid_quality.pdf}
@@ -2977,6 +3335,7 @@ sous 64~px ne sont pas montrées.}
 \label{fig:mevid-quality}
 \end{figure}
 
+La figure et le filtre donnent les constats suivants :
 \begin{itemize}
     \item \textbf{La pose 2D tient} : accord médian avec ViTPose de 0,91 dès 64~px, 0,95 au-dessus de 192~px
     (figure~\ref{fig:mevid-quality}).
@@ -2990,6 +3349,9 @@ sous 64~px ne sont pas montrées.}
 
 \section{Ce qui reste de l'identité : premières mesures}
 \label{sec:res-identity}
+
+Q8 demande ce qui reste de l'identité. Trois attaquants y répondent, chacun pour un indice : l'apparence (CAL), la morphologie et le
+mouvement décrits par les paramètres, puis la démarche (GaitGraph2).
 
 \paragraph{Référence d'apparence.} CAL, avec le code et les poids publiés par les auteurs de MEVID, a été évalué sur toute la
 partie test (1,19 million d'images, 51~min sur la carte graphique partagée). Les résultats reproduisent ceux de l'article : 52,5\,\% de
@@ -3018,6 +3380,7 @@ personne dans la même tenue est retirée de la galerie. Les lignes pointillées
 \label{fig:identity-attacks}
 \end{figure}
 
+La figure se lit ainsi :
 \begin{itemize}
     \item \textbf{La morphologie identifie un peu} : 5,8\,\% de Rank-1 (intervalle 2,9 à 9,3), environ trois fois le hasard
     (1,7\,\%), et 17\,\% de Rank-5. Avec les échelles des membres : 6,9\,\% et 21\,\%. Elle résiste au changement de tenue
@@ -3059,6 +3422,7 @@ Hasard & 1,7\,\% & 0,8\,\% & 0,06\,\% \\
 \end{tabularx}
 \end{table}
 
+Ce tableau appelle les remarques suivantes :
 \begin{itemize}
     \item \textbf{D'une caméra à l'autre, GaitGraph2 ne reconnaît personne, même sur la vidéo d'origine} (2,5\,\% pour 1,7\,\% de
     hasard). Le score des avatars ne prouve donc pas que la démarche est retirée : l'attaquant est trop faible ici. Causes probables :
@@ -3078,7 +3442,11 @@ Hasard & 1,7\,\% & 0,8\,\% & 0,06\,\% \\
 \label{chap:discussion}
 % =============================================================================
 
-\section{Réponses aux questions}
+Ce chapitre reprend les questions de l'introduction à la lumière des résultats, dans l'ordre des deux parties. Pour la première, il
+répond à Q1 à Q5, en tire les décisions d'intégration dans psifx et ce que les mesures ont appris sur la méthode. Il délimite ensuite
+ce que les deux parties ne garantissent pas, puis répond à Q6 à Q9.
+
+\section{Réponses aux questions de la première partie}
 
 \paragraph{Q1 -- Gain de précision.} Il est massif : de 0,235 (MediaPipe) à 0,830--0,890 d'OKS dans le banc de
 recherche, et de 0,283 à 0,826--0,873 via la commande psifx. Les mesures réalisées confirment ainsi les comparatifs
@@ -3104,8 +3472,7 @@ sur le front de Pareto. Le choix se resserre à deux candidats :
     maintenir, premier du classement pondéré, et le seul à profiter pleinement du fp16.
 \end{itemize}
 Tous deux sont sous Apache 2.0. Plutôt que de trancher entre traitement différé (précision) et pipeline proche du
-temps réel (vitesse), les deux ont été intégrés.
-(section~\ref{sec:decisions}).
+temps réel (vitesse), les deux ont été intégrés (section~\ref{sec:decisions}).
 
 \paragraph{Q5 -- Optimisations.} Le fp16 est un gain gratuit sur GPU pour les modèles ONNX (+11\,\% RTMPose,
 +43\,\% RTMO), sans aucune perte de précision. \code{torch.compile} combiné au fp16 double la vitesse du modèle
@@ -3157,7 +3524,8 @@ ViTPose & fp16 + compile & 50,0 & 0,851 & 96\,\% & retiré \\
 
 \section{Pourquoi l'INT8 échoue ici}
 
-Trois causes, cohérentes avec la documentation d'ONNX Runtime \cite{ort_quantization} :
+L'INT8 promettait le plus gros gain et a donné le pire résultat ; comprendre pourquoi évite de le réessayer sur un autre modèle de la
+même famille. Trois causes, cohérentes avec la documentation d'ONNX Runtime \cite{ort_quantization} :
 \begin{enumerate}
     \item dans les modèles OpenMMLab, l'activation SiLU (\code{Sigmoid} $\times$ \code{Mul}) reste en float entre
     chaque convolution, ce qui impose une paire Quantize/Dequantize à chaque couche et annule le gain des
@@ -3192,8 +3560,12 @@ Plusieurs écueils rencontrés valent d'être notés, car ils faussent silencieu
 \section{Limites}
 \label{sec:limits}
 
-\subsection{Première phase : modèles de pose 2D}
+Les résultats ne valent que dans les conditions où ils ont été mesurés. Cette section dit, pour chaque partie, ce que ces conditions
+laissent hors de portée.
 
+\subsection{Première partie : modèles de pose 2D}
+
+Cinq limites bornent le choix des modèles de pose :
 \begin{itemize}
     \item Échantillons réduits (50 et 8 images COCO, une seule personne annotée par image) : les comparaisons
     relatives sont valides, pas les valeurs absolues face à val2017 complet. Le sous-comptage de DETRPose sur les
@@ -3206,20 +3578,22 @@ Plusieurs écueils rencontrés valent d'être notés, car ils faussent silencieu
     \item Licence de Sapiens2 non validée ; Sapiens2-1B non re-mesuré dans la dernière passe.
 \end{itemize}
 
-\subsection{Seconde phase : avatars}
+\subsection{Seconde partie : avatars}
 \label{sec:limits-avatars}
 
 \paragraph{Limites de l'évaluation.} Elles bornent tout ce qui suit (section~\ref{sec:avatar-eval}) :
 \begin{itemize}
-    \item \textbf{pas de vérité terrain 3D} : la profondeur, l'erreur 3D des articulations et l'ordre des pieds ne sont pas mesurés ;
+    \item \textbf{une vérité 3D restreinte} : MoVi mesure l'erreur 3D, l'ordre des pieds et la démarche, mais sur des personnes seules,
+    en studio, entièrement visibles, et sur quatre sujets de test ; rien n'est mesuré en 3D sur des personnes assises ou cachées ;
     \item \textbf{des références 2D faillibles} : hors des 200 images annotées, l'avatar est jugé contre RTMW, qui invente des membres
     cachés (filtrés par le score, pas supprimés) ;
     \item \textbf{peu de vidéos} : les seuils et les corrections ont été réglés sur six vidéos, dont une seule est annotée à la main ;
     la ré-identification apprise est mesurée sur le seul talk-show (100\,\% des étiquettes), et jugée à l'œil sur les danses ;
     \item \textbf{des mesures à refaire} : la relecture par ViTPose date d'avant les recalages, et les mesures d'utilité dans le temps
     (gestes, tête, bouche, interaction, tableau~\ref{tab:utility}) ne sont pas faites ;
-    \item \textbf{pas d'analyse en aval ni de perception} : rien ne montre encore qu'une analyse de démarche ou de mouvement faite sur
-    les seuls avatars donne le même résultat que sur la personne, ni qu'un psychologue y voit les mêmes comportements.
+    \item \textbf{une seule analyse en aval, et pas de perception} : sur MoVi, la démarche mesurée sur l'avatar rejoint celle de la
+    capture, sauf l'amplitude de la hanche ; aucune autre analyse n'a été vérifiée, et rien ne montre qu'un psychologue voit sur
+    l'avatar les mêmes comportements que sur la personne.
 \end{itemize}
 
 \paragraph{Conditions où l'avatar est moins fidèle.} Le tableau~\ref{tab:limits-avatars} les classe, avec la mesure qui les chiffre.
@@ -3243,10 +3617,13 @@ Expressions du visage & Le sourire passe, les autres expressions moins ; ni clig
 visage peu lu de profil, de dos ou en petit & Corrélation pondérée 0,33 (sourire 0,74) ; visage lu de 28 à 99,7\,\% des images &
 En partie \\
 Membres cachés & Sous une table ou derrière quelqu'un, le modèle invente le membre ; le recalage ne le tient que s'il touche le bord
-du cadre & Talk-show : chevilles jamais vues ; environ 40\,\% des points de main vus ; genou de V5 pendant le saut & Modèle \\
+du cadre & Talk-show : chevilles jamais vues ; environ 40\,\% des points de main vus ; genou de V5 pendant le saut ; MoVi de
+profil, bras caché : 49 à 53~mm contre 41 à 48 & Modèle \\
 Personne non segmentée & Une personne presque cachée (par un logo, un cadre) n'a pas de masque SAM3, donc pas d'avatar ; le décor
 la remplace par des taches & Talk-show : l'homme derrière le logo du plan large (6~s) & Oui \\
-Profondeur et pieds & La profondeur est lissée à 2~Hz ; quel pied est devant n'est pas vérifié & Pas de vérité terrain & À mesurer \\
+Profondeur et démarche & La distance à la caméra est fausse (échelle du corps, focale supposée) ; l'ordre des pieds et la démarche
+sont justes, mais l'amplitude de la hanche est sous-estimée & MoVi : profondeur à 19--27~cm près ; ordre des pieds 99,9 à 100\,\% ;
+hanche 4 à 7° de moins & En partie \\
 Montage et gros plans & La taille de l'avatar suit le cadrage ; une focale fixe est supposée & Taille juste à 0,87--1,07 sur le
 visage ; caméra mobile : 7 à 9\,\% de variation & En partie \\
 Vêtements amples, non-humain & Jupe, manteau, queue, cheveux ne sont pas représentables & V4 : IoU silhouette 0,54, 293 pics par
@@ -3268,7 +3645,7 @@ gestes, tapes de pied et sourire sont rendus. Elles disent en revanche où un ch
 seuls avatars : vitesse de pointe des gestes brusques, membres cachés, regard et clignements, profondeur. Les corrections possibles
 sont reprises dans les travaux futurs (chapitre~\ref{chap:futur}).
 
-\section{Retirer l'apparence : ce que disent les premières mesures}
+\section{Réponses aux questions de la seconde partie}
 \label{sec:disc-avatars}
 
 \paragraph{Q6 : les paramètres suffisent à reproduire la vidéo.} Ils reconstruisent le maillage à 0,2~mm, pèsent 30 fois moins que
@@ -3277,10 +3654,11 @@ les sommets, et la vidéo avec avatars se superpose aux personnes dans tous les 
 
 \paragraph{Q7 : le corps reste lisible, les mains moins.} Un outil de pose relit sur l'avatar ce que le modèle 3D a extrait (OKS
 0,848 contre 0,849), la tête reste très lisible, mais les poignets perdent beaucoup (section~\ref{sec:res-utility}). Depuis, les
-recalages sur RTMW rapprochent l'avatar de l'image (OKS 0,847 sur le talk-show, erreur des mains divisée par 2,7), et les petits
-mouvements des danses sont rendus : amplitude des pieds de 0,93, tapes de pied et bras croisés (section~\ref{sec:res-dance}). La
-relecture par ViTPose est à refaire sur cette chaîne. Les autres comportements (gestes dans le temps, bouche, expressions) et la
-perception humaine restent à mesurer.
+recalages sur RTMW rapprochent l'avatar de l'image (OKS de 0,827 à 0,856 sur le talk-show, erreur des mains divisée par 2,7), et les
+petits mouvements des danses sont rendus : amplitude des pieds de 0,93, tapes de pied et bras croisés (section~\ref{sec:res-dance}).
+Contre la capture de mouvement de MoVi, l'avatar reste à 41 à 46~mm du vrai mouvement après alignement, et la démarche s'y lit comme
+sur la capture, sauf l'amplitude de la hanche, sous-estimée (section~\ref{sec:res-movi}). La relecture par ViTPose est à refaire sur
+cette chaîne. Les autres comportements (gestes dans le temps, bouche, expressions) et la perception humaine restent à mesurer.
 
 \paragraph{Q8 : ce qui reste de l'identité.} Les premières mesures vont dans le sens de la réunion du 10 novembre :
 \begin{itemize}
@@ -3301,6 +3679,9 @@ recherche, cela veut dire : filtrer, et rapporter les résultats par taille d'im
 \chapter{Gestion de projet}
 \label{chap:gestion}
 % =============================================================================
+
+Le sujet a changé de direction en cours de route ; ce chapitre explique comment le travail a été organisé pour le permettre sans
+perdre ce qui était acquis. Il présente l'organisation, le déroulement, les idées écartées et les risques suivis.
 
 \section{Organisation}
 
@@ -3341,6 +3722,9 @@ Lancement & Étendre psifx avec des modèles récents de pose et de segmentation
 
 \section{Déroulement}
 
+Le tableau~\ref{tab:timeline} résume les grandes étapes. Il montre comment la seconde partie est née de la première : le maillage
+3D, ajouté pour compléter la pose, est devenu la base des avatars.
+
 \begin{table}[H]
 \centering
 \caption{Grandes étapes du travail.}
@@ -3356,6 +3740,7 @@ Fin octobre -- début novembre 2026 & Tout fusionné sur \code{dev}, publication
 Novembre 2026 & Direction 3D : paramètres, images clés, caméras par le décor, vidéo avec avatars, MEVID ; une personne par avatar, stabilité, première mesure d'utilité ; attaquants d'identité (CAL, paramètres, GaitGraph2) \\
 19--20 novembre 2026 & Fidélité des avatars : lissage robuste à 60 images/s, expressions du visage, mains recalées, qui parle ; démonstration côte à côte avec le son ; catalogue des défauts sur quatre scénarios \\
 20--23 novembre 2026 & Corrections du catalogue ; danses humaines et fidélité des petits mouvements (jambes, gestes secs) ; ré-identification entre plans et bord du cadre ; fusion sur \code{dev}, tags \code{tm-v2-avatars} et \code{tm-v2-avatars-dev} \\
+Début décembre 2026 & Vérité 3D sur MoVi : erreur 3D, démarche, ordre des pieds ; le recalage garde la profondeur des membres ; rapport réorganisé selon les retours du professeur responsable \\
 Décembre 2026 & Utilité (gestes dans le temps, visage), attaquant de démarche entraîné sur MEVID ; rédaction finale (échéance de travail fin décembre, rendu en janvier) \\
 \bottomrule
 \end{tabularx}
@@ -3364,9 +3749,12 @@ Décembre 2026 & Utilité (gestes dans le temps, visage), attaquant de démarche
 \section{Idées examinées et pistes abandonnées}
 \label{sec:idees}
 
+Plusieurs idées ont été écartées en chemin. Les garder dans le rapport évite de les réessayer et explique certains choix de la chaîne.
+Le tableau~\ref{tab:idees} donne pour chacune la raison et la décision.
+
 \begin{table}[H]
 \centering
-\caption{Idées examinées depuis le début de la seconde phase.}
+\caption{Idées examinées depuis le début de la seconde partie.}
 \label{tab:idees}
 \small
 \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.6cm}Y>{\raggedright\arraybackslash}p{2.8cm}@{}}
@@ -3386,11 +3774,15 @@ Points clés du décor & Retrouvent les caméras et donnent un fond sans personn
 Personnes réunies par les couleurs ou la morphologie & L'éclairage change d'un plan à l'autre ; la morphologie dépend du cadrage & Remplacée par DINOv2 (corps et tête) \\
 SigLIP2 pour la ré-identification & Sépare moins bien les deux danseurs de V5 que DINOv2 & Écartée \\
 Recaler aussi la profondeur en gros plan & Défaut surtout dû à la mesure ; OKS inchangé, tremblement triplé & Option désactivée \\
+Ignorer les points RTMW de score inférieur à 3 & Aide le bras caché vu de profil sur MoVi, mais peut retirer des petits mouvements & Option, à vérifier sur les danses \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
 \section{Risques}
+
+Les risques suivis sont ceux qui pouvaient invalider un résultat ou empêcher de finir ; le tableau~\ref{tab:risks} donne la réponse
+prévue pour chacun.
 
 \begin{table}[H]
 \centering
@@ -3416,11 +3808,15 @@ Dépendances fragiles (modèle à accès restreint, code de recherche ancien) & 
 \label{chap:futur}
 % =============================================================================
 
-La priorité est la seconde phase : mesurer l'utilité sur la chaîne actuelle (gestes dans le temps, tête, bouche), entraîner un attaquant
-de démarche sur des vidéos de surveillance, et corriger les défauts restants des avatars (fin de ce chapitre). Les pistes
-ci-dessous, issues de la première phase, restent valables mais passent après.
+Ce chapitre rassemble ce qui reste à faire, par ordre de priorité. La priorité est la seconde partie : mesurer l'utilité sur la
+chaîne actuelle (gestes dans le temps, tête, bouche), entraîner un attaquant de démarche sur des vidéos de surveillance, et corriger
+les défauts restants des avatars (fin de ce chapitre). Les pistes issues de la première partie restent valables mais passent après ;
+elles sont données en premier parce qu'elles sont les plus précises.
 
 \section{Optimisations non encore testées}
+
+Le profilage a montré où part le temps de chaque modèle. Le tableau~\ref{tab:futur} en tire les optimisations restantes, classées par
+priorité selon le temps qu'elles visent.
 
 \begin{table}[H]
 \centering
@@ -3484,8 +3880,9 @@ toujours pas intégré à \code{transformers} (section~\ref{sec:veille}). Le tes
     de l'identification par micros sont corrigés (section~\ref{sec:fiabilite}).
     \item \textbf{Visage avec MediaPipe \enquote{Tasks}} : retrouver les visages manqués sans dégrader le signal des
     lèvres, par exemple en ne gardant que les visages assez grands et de face.
-    \item \textbf{Maillage 3D du corps} : devenu la direction principale (section~\ref{sec:pipeline}). Il reste à le mesurer
-    sur une vérité terrain 3D (3DPW ou EMDB), puis à l'intégrer comme commande psifx.
+    \item \textbf{Maillage 3D du corps} : devenu la direction principale (section~\ref{sec:pipeline}) et mesuré sur MoVi
+    (section~\ref{sec:res-movi}). Il reste à le mesurer sur des personnes en situation réelle, assises ou à moitié cachées (3DPW ou
+    EMDB), puis à l'intégrer comme commande psifx.
     \item \textbf{Modèles de pose} : proposer ViTPose++ large dans psifx, revoir RTMO-m comme choix par défaut, mesurer l'effet
     des masques, et réduire le biais d'ancrage avec une autre vidéo annotée (sections~\ref{sec:annotation} à~\ref{sec:full-run}).
     \item \textbf{Robustesse au bruit et à la musique} : séparation de la voix avant transcription (option psifx),
@@ -3501,7 +3898,12 @@ Les corrections fixées par le catalogue des défauts (section~\ref{sec:res-scen
     \item \textbf{Transitions et flashs} : une image très floue est mal estimée (V5, image du flash) ; à exclure ou à traiter comme
     une seule séquence.
     \item \textbf{Membres loin du bord sans référence sûre} : pendant un saut, le genou n'est guidé que par RTMW.
-    \item \textbf{Profondeur des pieds} : à mesurer sur une vérité terrain 3D \cite{wehrbein2026footmr}.
+    \item \textbf{Profondeur et démarche} : sur MoVi, l'ordre des pieds et la démarche sont justes, mais la distance à la caméra
+    est fausse de 19 à 27~cm et l'amplitude de la hanche sous-estimée de 4 à 7°. Une focale par caméra, tirée de la calibration ou du
+    décor, et une échelle du corps fixée par personne sont les pistes. Les pas complexes des danses restent sans vérité terrain
+    \cite{wehrbein2026footmr}.
+    \item \textbf{Bras caché vu de profil} : ignorer les points 2D peu sûrs (\code{--min_score 3}) réduit l'erreur sur MoVi ; à
+    vérifier sur les danses avant d'en faire le réglage par défaut.
     \item \textbf{Fond} : taches là où le décor n'est vu que pendant une transition, halo du décor jamais vu ; un inpainting vidéo
     \cite{zhou2023propainter} est une piste.
     \item \textbf{Recalage des mains} : il fait perdre 0,01 d'OKS sur le talk-show, à comprendre.
@@ -3516,46 +3918,39 @@ Sapiens2 avant tout nouvel investissement.
 \chapter{Conclusion}
 % =============================================================================
 
-Ce travail a établi, mesures à l'appui, que le backend de pose actuel de psifx est très largement dépassé en
-précision par plusieurs modèles récents sous licence compatible. Quatre d'entre eux (RTMPose, RTMO, ViTPose,
-DETRPose) sont désormais intégrés à psifx comme remplaçants directs de MediaPipe, avec des tests unitaires, un
-test de non-régression de précision sur COCO et un outillage de mesure partagé entre branches. Aucun modèle ne
-domine sur toutes les dimensions : ViTPose ou RTMPose pour la précision, RTMO pour le compromis
-vitesse/simplicité, en particulier en fp16 (110 images/s sans perte de précision).
+Au début de ce travail, psifx avait deux manques : une pose humaine peu précise, et des données de comportement qu'on ne pouvait ni
+montrer ni partager sans montrer les personnes. Le travail les a traités dans cet ordre, puisqu'un avatar ne garde le comportement que
+si la pose qui l'anime est juste.
 
-Les mesures d'optimisation rappellent qu'un gain annoncé sur un modèle ne se traduit pas forcément de bout en
-bout : il faut profiler la chaîne complète avant d'optimiser, et vérifier la précision après chaque optimisation.
-RTMO et ViTPose ont été retenus pour la bibliothèque (section~\ref{sec:decisions}) ; la phase suivante porte sur le
-corps entier, le multi-personnes natif et l'occlusion (chapitre~\ref{chap:futur}).
+\paragraph{Des données justes.} Les mesures ont établi que MediaPipe est très largement dépassé en précision par plusieurs modèles
+récents sous licence compatible (OKS de 0,235 contre 0,830 à 0,890). Quatre d'entre eux (RTMPose, RTMO, ViTPose, DETRPose) sont
+intégrés à psifx comme remplaçants directs, avec des tests unitaires et un test de non-régression de précision. Aucun ne domine
+partout : RTMO et ViTPose ont rejoint la bibliothèque, l'un pour le compromis vitesse/simplicité (110 images/s en fp16 sans perte),
+l'autre pour la précision. Deux leçons de méthode en ressortent. Un gain annoncé sur un modèle ne se traduit pas forcément de bout en
+bout : il faut profiler la chaîne complète et vérifier la précision après chaque optimisation. Et un classement sur COCO ne prédit
+pas le classement en vidéo réelle : sur le talk-show annoté à la main, ViTPose devance nettement RTMO, choisi comme meilleur compromis
+sur COCO. Le test de bout en bout a aussi corrigé le suivi des personnes sur les vidéos montées et modernisé la diarisation et
+MediaPipe. Cette partie est publiée sur \code{main}.
 
-La seconde phase a montré que psifx, complété par quelques scripts, va de la vidéo brute à des données
-exploitables : poses 2D et 3D par personne, transcription et sous-titres attribués à chaque personne, réutilisés pour
-reconstruire une vidéo. Elle a surtout montré où cette chaîne casse sur des vidéos réelles : le montage, que le suivi
-SAM3 gère désormais par plan avec une ré-identification par l'apparence ; la musique, qui demande de séparer la voix ;
-les visages peu lisibles et la diarisation qui sur-découpe. La suite vise la fiabilité dans ces conditions : intégrer
-l'association voix--personne à psifx en la rendant robuste aux erreurs de diarisation, et agir avant la diarisation
-pour le bruit fort (chapitre~\ref{chap:futur}). Les outils ont été modernisés en chemin : pyannote \code{community-1},
-qui estime bien mieux le nombre de locuteurs dans le bruit et sur les films, et MediaPipe \enquote{Tasks}, deux fois
-plus rapide. Enfin, SAM~3D Body, guidé par les masques SAM3, apporte un maillage 3D complet du corps, que la
-bibliothèque d'origine ne fournissait pas, avec une précision 2D proche de celle annoncée dans l'article. Tout est
-rassemblé sur \code{dev} et validé dans un environnement neuf, puis publié sur \code{main}.
+\paragraph{Des données exploitables.} La seconde partie montre qu'on peut remplacer chaque personne d'une vidéo d'interaction par un
+avatar 3D qui garde son comportement. Les paramètres du modèle du corps suffisent à reproduire la vidéo, à plusieurs niveaux
+d'apparence, avec le son et les sous-titres ; les images clés divisent le coût par neuf. Un catalogue mesuré des défauts a guidé les
+corrections : les avatars sont lisses sans perdre les gestes, ils sourient, leurs mains suivent l'image, chaque personne garde son
+avatar d'un plan à l'autre, et les petits mouvements des danses (tapes de pied, bras croisés) sont rendus. Sur MoVi, l'avatar a été
+mesuré contre la capture de mouvement sur des sujets jamais vus pendant les réglages : 41 à 46~mm d'erreur par articulation, une
+démarche qui se lit comme sur la capture (cadence, longueur de pas, genou) et le bon pied devant sur toute la marche. Cette mesure a
+aussi trouvé un défaut qu'aucune mesure dans l'image ne pouvait voir : le recalage sur les points 2D déplaçait les membres en
+profondeur. Corrigé, il garde son gain dans l'image sans dégrader la 3D.
 
-Une vérité terrain faite à la main sur un talk-show a corrigé une conclusion : le meilleur compromis sur COCO n'est pas le meilleur sur
-des cadrages rapprochés, et les masques SAM3 coûtent de la précision. 
-Les travaux ont ainsi été étendus au-delà de l'amélioration de l'extraction des caractéristiques, avec pour nouvel objectif la reconstruction 
-de vidéos au moyen d'avatars 3D, tout en évaluant la préservation du comportement et la réduction des informations d'apparence (section~\ref{sec:usecase}).
+\paragraph{Ce qui reste de l'identité.} Conformément aux objectifs définis le 10 novembre, le résultat n'est pas une anonymisation,
+mais un compromis mesuré. Sur MEVID, la morphologie identifie un peu au-dessus du hasard, et un avatar à morphologie neutre la
+retire. Le mouvement n'identifie pas d'une caméra à l'autre avec les attaquants testés, mais les avatars en gardent l'essentiel :
+un attaquant de démarche entraîné sur des vidéos de surveillance reste la prochaine mesure.
 
-La seconde phase a commencé à le montrer. Les paramètres du modèle du corps suffisent à reproduire le talk-show avec un avatar par
-personne, à plusieurs niveaux d'apparence, avec le son et les sous-titres ; les images clés divisent le coût par neuf. Sur les
-vidéos de surveillance de MEVID, la chaîne tient dès 64~px de haut avec un filtre, et une première mesure montre que la morphologie
-identifie un peu, alors que le mouvement, décrit simplement ou lu par un modèle de démarche publié, n'identifie pas d'une caméra à
-l'autre ; les avatars gardent pourtant l'essentiel de ce mouvement. Il reste l'essentiel pour le cas d'utilisation : mesurer
-que le comportement reste observable, et entraîner un attaquant de démarche sur des vidéos de surveillance. Les avatars sont désormais
-lisses sans perdre les gestes, ils sourient, leurs mains suivent l'image et les sous-titres désignent le bon locuteur ; un catalogue
-mesuré des défauts sur quatre scénarios a guidé leurs corrections, et sur des danses humaines les petits mouvements (pieds, gestes secs)
-sont désormais rendus, chaque personne gardant sa couleur d'un plan à l'autre. Conformément aux objectifs définis le 10 novembre, le
-résultat attendu n'est pas une anonymisation, mais un compromis chiffré entre ce qu'on garde du comportement et ce qui reste de
-l'identité.
+\paragraph{Ce qui reste à faire.} Les limites sont connues et chiffrées : membres cachés, gestes très secs, distance à la caméra,
+flexion de la hanche, regard et clignements. Il reste surtout à mesurer l'utilité dans le temps (gestes, tête, bouche), à vérifier
+avec des observateurs humains que le comportement reste lisible pour le cas d'utilisation, et à faire de la chaîne avatar des
+commandes psifx. Le fil reste le même : des données justes d'abord, puis exploitables, et chaque étape mesurée plutôt que supposée.
 
 % =============================================================================
 \appendix
@@ -3564,8 +3959,8 @@ l'identité.
 
 \section{Branches}
 
-Le 8 novembre 2026, les branches de la première phase ont été fusionnées ou archivées (tags \code{archive/<branche>}), et la
-bibliothèque publiée sur \code{main} (tag \code{tm-v1-optimisations}). Le 23 novembre 2026, toutes les branches de la seconde phase ont
+Le 8 novembre 2026, les branches de la première partie ont été fusionnées ou archivées (tags \code{archive/<branche>}), et la
+bibliothèque publiée sur \code{main} (tag \code{tm-v1-optimisations}). Le 23 novembre 2026, toutes les branches de la seconde partie ont
 été fusionnées dans \code{dev} (tag \code{tm-v2-avatars-dev}) ; \code{main} n'en a reçu que le son des visualisations (tag
 \code{tm-v2-avatars}).
 
