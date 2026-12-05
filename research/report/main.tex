@@ -97,7 +97,7 @@
     {\Huge\bfseries Estimation de pose humaine dans psifx :\\[0.3cm]
     choisir, intégrer et optimiser des modèles récents\\[1cm]}
 
-    {\Large Travail de Master -- Rapport, version 16}\\[2cm]
+    {\Large Travail de Master -- Rapport, version 17}\\[2cm]
 
     {\large Andy Montaru}\\[1cm]
 
@@ -116,18 +116,18 @@
 \chapter*{Résumé}
 \addcontentsline{toc}{chapter}{Résumé}
 
-\paragraph{Problème.} psifx \cite{psifx2024} est une bibliothèque Python qui extrait des données de comportement (pose, parole,
+\paragraph{} psifx \cite{psifx2024} est une bibliothèque Python qui extrait des données de comportement (pose, parole,
 transcription) de vidéos d'interactions sociales, pour des chercheurs en psychologie. Au début de ce travail, il lui manquait deux
 choses. Son seul outil de pose humaine, MediaPipe, est nettement moins précis que les modèles récents. Et les données extraites
 restent des listes de points image par image : psifx ne reconstruit pas le corps en 3D et ne permet pas de montrer le comportement
 filmé sans montrer les personnes, alors que ces vidéos sont des données personnelles.
 
-\paragraph{Objectifs.} Le travail suit donc un seul fil, en deux parties. La première rend les données \textbf{justes} : choisir, de
+\paragraph{} Le travail suit donc un seul fil, en deux parties. La première rend les données \textbf{justes} : choisir, de
 façon mesurée et reproductible, quels modèles de pose intégrer à psifx, puis les intégrer. La seconde rend ces données
 \textbf{exploitables} : reproduire la vidéo avec un avatar 3D par personne, qui garde le comportement et retire l'apparence, et mesurer
 ce qui reste du comportement et de l'identité.
 
-\paragraph{Contributions et résultats, première partie.} Un banc de mesure reproductible compare huit modèles sur COCO
+\paragraph{} Un banc de mesure reproductible compare huit modèles sur COCO
 \cite{lin2014coco} et en vidéo : MediaPipe obtient un OKS de 0,235, contre 0,830 à 0,890 pour les meilleurs candidats. Quatre modèles
 (RTMPose, RTMO, ViTPose, DETRPose) sont intégrés à psifx comme remplaçants directs de MediaPipe, avec des tests et un test de
 non-régression de précision ; RTMO en fp16 gagne 43\,\% de vitesse sans perte. 200 images d'un talk-show annotées à la main montrent que
@@ -135,7 +135,7 @@ le meilleur choix en vidéo réelle est ViTPose (OKS 0,893), pas le meilleur com
 corrigé le suivi des personnes sur les vidéos montées et modernisé la diarisation et MediaPipe. Cette partie est publiée sur
 \code{main}.
 
-\paragraph{Contributions et résultats, seconde partie.} La chaîne construite sur psifx, encore sous forme de scripts de recherche, part des masques SAM3, estime le corps de chaque
+\paragraph{} La chaîne construite sur psifx, encore sous forme de scripts de recherche, part des masques SAM3, estime le corps de chaque
 personne avec SAM~3D Body et garde les paramètres du modèle du corps MHR, qui séparent la morphologie du mouvement. Ces paramètres
 reconstruisent le maillage à 0,2~mm et pèsent 30 fois moins que les sommets. La chaîne garde une personne par avatar d'un plan à
 l'autre, lisse sans effacer les gestes, recale le corps et les mains sur des détecteurs 2D et lit les expressions du visage. Sur MoVi,
@@ -229,20 +229,69 @@ Quatre questions la précisent, du coût de la chaîne à sa robustesse :
 
 \section{Objectifs}
 
-Les objectifs traduisent ces questions en résultats vérifiables. Dans la première partie, il faut d'abord savoir mesurer avant de
-comparer : un protocole explicite (O1) et un banc exécutable par d'autres (O2) évitent de conclure sur une seule métrique ou une seule
-machine. Le banc est ensuite passé sur les candidats (O3), et ses résultats sont résumés en front de Pareto, puisque aucun modèle ne
-gagne forcément partout (O4). Les modèles retenus sont intégrés à psifx avec des tests, chacun sur sa branche pour pouvoir être
-accepté ou refusé séparément (O5), et les optimisations d'inférence sont mesurées sur chacun, puisque le coût de calcul fait partie
-du choix (O6).
+Les objectifs traduisent les questions en résultats vérifiables. Chacun part d'un problème concret, rencontré dans le contexte de psifx
+ou de ses utilisateurs ; pour chacun, cette section dit pourquoi il est nécessaire, donne un exemple et précise à quoi on reconnaîtra
+qu'il est atteint.
 
-Dans la seconde partie, chaque objectif répond à un obstacle de la chaîne vers les avatars. Les paramètres du modèle du corps doivent
-suffire à reconstruire le maillage, sans quoi on ne peut pas remplacer la morphologie en gardant le mouvement (O7). Le maillage coûte
-cher à calculer : il faut en réduire le coût sans perdre les gestes (O8). La vidéo avec avatars doit exister à plusieurs niveaux
-d'apparence, pour pouvoir mesurer chacun (O9). Il faut ensuite vérifier qu'on garde le comportement, d'abord avec des outils, puis
-contre une vérité 3D (O10), et mesurer ce qui reste de l'identité (O11). Enfin, les défauts trouvés sur des vidéos réelles (petits
-mouvements perdus, personnes confondues d'un plan à l'autre) doivent être corrigés (O12). Le tableau~\ref{tab:objectifs} associe à
-chaque objectif son livrable et l'endroit où il est traité.
+\paragraph{Première partie : choisir et intégrer de meilleurs modèles de pose.} Un chercheur qui choisit un modèle de pose sur la foi
+des articles compare des chiffres obtenus sur d'autres données, avec d'autres seuils et d'autres machines. Les six premiers objectifs
+remplacent ce choix par une mesure :
+\begin{description}[leftmargin=0.9cm, style=nextline]
+    \item[O1 -- Un protocole de mesure explicite.] Un même modèle peut paraître bon ou mauvais selon la métrique et le seuil : dans la
+    littérature revue, un score passe de 24,8 à 58,4\,\% en relâchant seulement la tolérance (section~\ref{sec:sota-metriques}).
+    Le protocole fixe donc les données, les métriques (précision, stabilité, vitesse) et la façon de traiter une personne non
+    détectée, pour qu'aucun modèle ne gagne en ignorant les cas difficiles. Atteint si chaque chiffre du rapport peut être relié à
+    une définition écrite.
+    \item[O2 -- Un banc que d'autres peuvent rejouer.] Une comparaison qui ne tourne que sur la machine de l'auteur ne peut pas être
+    vérifiée. Le banc fixe le tirage des images et l'environnement (le devcontainer du projet) ; atteint si une seule commande
+    reproduit les tableaux.
+    \item[O3 -- Passer le banc sur tous les candidats,] y compris ceux qu'on pense écarter : Sapiens2, le plus récent, s'est
+    révélé le moins adapté en vidéo (moins de 1,5 image/s). Atteint quand chaque modèle de l'état de l'art compatible avec psifx a ses
+    mesures.
+    \item[O4 -- Choisir sans masquer les compromis.] Le modèle le plus précis n'est pas le plus rapide. Plutôt qu'un seul classement,
+    le front de Pareto montre quels modèles ne sont battus par aucun autre, et un classement pondéré aide à choisir. Atteint si le choix
+    final peut être justifié par une ligne de ce front.
+    \item[O5 -- Intégrer sans rien casser.] Pour un chercheur, un nouveau modèle n'est utile que s'il remplace MediaPipe dans ses
+    scripts sans autre changement : même commande, mêmes options, mêmes fichiers de sortie. Chaque modèle vit sur sa branche, pour
+    être accepté ou refusé seul, avec des tests et un test de non-régression de précision. Atteint si un pipeline psifx existant
+    tourne en changeant seulement le nom du modèle.
+    \item[O6 -- Mesurer le coût réel des optimisations.] Une heure de vidéo d'interaction peut demander des heures de calcul ; une
+    optimisation annoncée comme plus rapide peut pourtant ralentir la chaîne ou coûter de la précision. Chaque optimisation (fp16,
+    compilation, INT8) est donc mesurée dans psifx, en vitesse et en précision. Atteint si chaque optimisation retenue est plus rapide
+    sans perte mesurable.
+\end{description}
+
+\paragraph{Seconde partie : des avatars qui gardent le comportement.} Le cas d'utilisation (section~\ref{sec:usecase}) demande de
+montrer à des psychologues en formation le comportement d'un participant sans montrer la personne, et de pouvoir analyser ce
+comportement ensuite, par exemple la démarche. Chaque objectif lève un obstacle sur ce chemin :
+\begin{description}[leftmargin=0.9cm, style=nextline]
+    \item[O7 -- Garder les paramètres du corps, pas seulement le maillage.] Un maillage brut mélange tout : on ne peut pas changer la
+    silhouette d'une personne sans changer aussi ses mouvements. Le modèle du corps MHR sépare 45 paramètres d'identité de ceux de la
+    pose ; en les gardant, on peut par exemple donner à un participant une morphologie neutre en conservant chacun de ses gestes. Le
+    script d'origine les jetait et ne gardait que les sommets (1,3~Go pour 5~min). Atteint si les paramètres seuls redonnent le
+    maillage, au millimètre près.
+    \item[O8 -- Un coût de calcul praticable.] Le maillage coûte 2~h~43 pour 5~min de talk-show : une séance de recherche d'une heure
+    demanderait plus d'une journée. Calculer seulement les images utiles et interpoler les autres réduit ce coût, mais l'interpolation
+    risque d'effacer un geste bref. Atteint si le coût baisse nettement sans perte de précision mesurable sur les annotations.
+    \item[O9 -- Une vidéo à plusieurs niveaux d'apparence.] Tous les usages ne demandent pas de retirer autant : garder le décor aide à
+    comprendre la scène, mais le lieu peut lui-même identifier. La vidéo existe donc du visage flouté (la pratique courante) à
+    l'avatar à morphologie neutre sur fond gris, pour que chaque niveau puisse être mesuré et choisi. Atteint si chaque niveau est
+    produit sur une vidéo réelle complète, avec son et sous-titres.
+    \item[O10 -- Vérifier que le comportement est gardé.] Un avatar plausible peut être faux : un geste trop lent, un pied du mauvais
+    côté ou un tic de la main effacé change ce qu'un psychologue observe, ou ce qu'une analyse de la démarche calcule. La fidélité est
+    donc mesurée de deux façons : un outil de pose relit l'avatar, puis l'avatar est comparé à une capture de mouvement, qui donne le
+    vrai mouvement en 3D. Atteint si l'erreur 3D, la démarche et la vitesse des gestes sont chiffrées sur des personnes jamais vues
+    pendant les réglages.
+    \item[O11 -- Mesurer ce qui reste de l'identité.] Retirer le visage ne suffit pas : une silhouette ou une démarche peuvent suffire
+    à reconnaître quelqu'un. Plutôt que de supposer l'identité retirée, des attaquants (apparence, morphologie, démarche) essaient de
+    retrouver les personnes sur des vidéos de surveillance où chacune change de tenue. Atteint si chaque niveau d'apparence a un score
+    d'identification comparé au hasard, avec la qualité des avatars sur les mêmes images.
+    \item[O12 -- Corriger les défauts des vidéos réelles.] Sur des vidéos montées, une même personne peut recevoir deux avatars d'un plan
+    à l'autre ; sur une danse, des tapes de pied ou des bras croisés peuvent disparaître. Pour le cas d'utilisation, une information
+    manquante est plus grave qu'un léger défaut visuel. Atteint si chaque défaut du catalogue est corrigé et sa correction mesurée.
+\end{description}
+
+Le tableau~\ref{tab:objectifs} associe à chaque objectif son livrable et l'endroit du rapport où il est traité.
 
 \begin{table}[H]
 \centering
@@ -797,6 +846,7 @@ La seconde partie réutilise ce que psifx extrait déjà (suivi SAM3, audio, tra
 \begin{figure}[H]
 \centering
 \small
+\resizebox{\textwidth}{!}{%
 \begin{tikzpicture}[
     node distance=6mm and 7mm,
     box/.style={draw, rounded corners=2pt, align=center, minimum height=9mm, text width=24mm, fill=gray!8},
@@ -826,7 +876,7 @@ La seconde partie réutilise ce que psifx extrait déjà (suivi SAM3, audio, tra
     \draw[arrow] (render) -- (videoout);
     \draw[arrow] (render) -- (utility);
     \draw[arrow] (render.south east) -- (identity);
-\end{tikzpicture}
+\end{tikzpicture}}
 \caption{Chaîne de la vidéo aux avatars. En gris : déjà dans psifx. En bleu : ajouté dans ce travail (scripts de recherche). En
 orange : sorties et mesures.}
 \label{fig:pipeline}
@@ -1428,7 +1478,7 @@ calculent les scores (tableau~\ref{tab:mevid-scripts}).
 \caption{Scripts des mesures sur MEVID et MoVi.}
 \label{tab:mevid-scripts}
 \scriptsize
-\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{4.9cm}>{\raggedright\arraybackslash}p{3.9cm}Y@{}}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{4.3cm}>{\raggedright\arraybackslash}p{4.4cm}Y@{}}
 \toprule
 Script & Branche & Rôle \\
 \midrule
@@ -2296,7 +2346,7 @@ qui conserve 95\,\% des points annotés).
 \small
 \begin{tabular}{@{}lrrrrr@{}}
 \toprule
-Modèle & OKS & PCK@0,1 & AUC absents & Fantômes@95 & ms/image \\
+Modèle & OKS & PCK@0,1 & \shortstack{AUC\\absents} & \shortstack{Fantômes\\@95} & \shortstack{ms/\\image} \\
 \midrule
 ViTPose++ huge (pré-annotateur, biaisé) & 0,980 & 0,995 & 0,961 & 13\,\% & 258 \\
 ViTPose++ large fp16 & 0,955 & 0,986 & 0,960 & 14\,\% & 74 \\
@@ -2339,7 +2389,7 @@ références (tableau~\ref{tab:full-run}).
 \small
 \begin{tabular}{@{}lrrrrr@{}}
 \toprule
-Modèle & OKS & Points trouvés & PCK@0,1 & Fantômes & Temps \\
+Modèle & OKS & \shortstack{Points\\trouvés} & PCK@0,1 & Fantômes & Temps \\
 \midrule
 ViTPose & \textbf{0,893} & 0,918 & 0,937 & 32\,\% & 53~min \\
 SAM~3D Body (points 2D, une image sur 2) & 0,849 & 0,911 & 0,904 & -- & 1~h~48 \\
@@ -2513,7 +2563,7 @@ ces points redonnent l'OKS du modèle.
 \small
 \begin{tabular}{@{}lrrrr@{}}
 \toprule
-Variante & Tremblement (mm) & OKS & PCK des poignets & Écart, gestes rapides p95 (mm) \\
+Variante & \shortstack{Tremblement\\(mm)} & OKS & \shortstack{PCK des\\poignets} & \shortstack{Écart, gestes\\rapides p95 (mm)} \\
 \midrule
 Brut & 8,8 & 0,830 & 0,918 & 0 \\
 Morphologie fixée & 8,7 & 0,822 & 0,911 & 17 \\
@@ -3228,7 +3278,7 @@ pieds alternent.}
 \small
 \begin{tabular}{@{}lcccc@{}}
 \toprule
-Étape & MPJPE (mm) & PA-MPJPE (mm) & Profondeur (mm) & Ordre des pieds \\
+Étape & \shortstack{MPJPE\\(mm)} & \shortstack{PA-MPJPE\\(mm)} & \shortstack{Profondeur\\(mm)} & \shortstack{Ordre\\des pieds} \\
 \midrule
 SAM~3D Body, brut & 77,7 / 83,8 & 41,9 / 45,8 & 194 / 253 & 100 / 100\,\% \\
 Lissage robuste & 77,4 / 84,3 & 41,4 / 44,8 & 194 / 254 & 99,9 / 100\,\% \\
@@ -3264,7 +3314,7 @@ ne fait que 2 pas en marchant : sa cadence n'est pas calculée.}
 \footnotesize
 \begin{tabular}{@{}llccc@{}}
 \toprule
-Action & Mesure & Face : avatar / vrai & Profil : avatar / vrai & Écart moyen (face / profil) \\
+Action & Mesure & \shortstack{Face :\\avatar / vrai} & \shortstack{Profil :\\avatar / vrai} & \shortstack{Écart moyen\\(face / profil)} \\
 \midrule
 \multirow{4}{*}{Marche} & Cadence (pas/min) & 77,6 / 77,4 & 77,6 / 77,6 & 0,2 / 0,5 \\
 & Longueur de pas (m) & 0,54 / 0,54 & 0,50 / 0,53 & 0,02 / 0,03 \\
@@ -3716,6 +3766,12 @@ Lancement & Étendre psifx avec des modèles récents de pose et de segmentation
 13 octobre 2026 & Quatre demandes : écart de ViTPose, cause de l'échec de l'INT8, une commande pour RTMO et ViTPose, un jeu de test complet moins connu (section~\ref{sec:phase2-reunion}) \\
 9 novembre 2026 & Reproduction 3D sans point de vue libre ; retirer l'apparence comme objectif ; MEVID comme corpus ; piste VTuber abandonnée \\
 10 novembre 2026 & Cas d'utilisation : formation de psychologues ; ni \enquote{anonymisation} ni \enquote{pseudonymisation} ; l'utilité d'abord ; structure du rapport \\
+23 novembre 2026 & Premiers avatars présentés (tag \code{tm-v2-avatars}) : progrès, et défauts restants sur les gestes brusques et
+certaines expressions. Idée nouvelle : quelqu'un qui ne reçoit que la 3D peut faire d'autres traitements, comme une analyse de la
+démarche ou des mouvements ; il faudra donc montrer comment les avatars sont évalués et documenter leurs limites. D'où la vérité 3D
+de MoVi et la démarche comme tâche en aval (section~\ref{sec:res-movi}) \\
+3 décembre 2026 (retours écrits) & Rapport v12 : manque de fil conducteur ; chaque section doit dire ce qu'elle cherche et pourquoi ;
+introduire les tableaux et les listes ; résumé et introduction à réordonner (problème, objectifs, contributions) \\
 \bottomrule
 \end{tabularx}
 \end{table}
